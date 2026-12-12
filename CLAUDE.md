@@ -1,0 +1,51 @@
+# Create Metro Planner
+
+Outil de planification du réseau ferroviaire d'une map Minecraft utilisant le mod Create.
+Le plan complet est dans `docs/PLAN.md`. Lis-le avant toute tâche.
+
+## Règles absolues
+
+- **Lecture seule** : l'outil ne modifie JAMAIS la map (ni `data/`, ni `region/`, ni `level.dat`).
+  Tout ce qu'il produit (tableaux, recommandations, exports) va dans un dossier de sortie.
+- **Langage** : Go, livré sous forme d'exécutable pour Windows et Linux.
+- **Pas de cgo** : SQLite en Go pur (par exemple `modernc.org/sqlite`) pour garder la compilation croisée simple.
+
+## Environnement de jeu
+
+- Minecraft 1.21.1, NeoForge 21.1.264, Create 6.0.10
+- Create Railways Navigator 1.21.1-beta-0.10-C6 : lignes, groupes de gares, alias. Les trains sont rattachés aux lignes via Navigator.
+- Create: Steam 'n' Rails 0.2.0-beta : écartements, types de voies, points de passage (instruction d'horaire), sémaphores, voies entre dimensions.
+- Create Electro Energetics 1.21.1-beta-3.0.28 : électrification des voies (caténaire ou 3e rail), pantographe ou patin sur les trains.
+- Create: Numismatics 1.0.19 : tarification et billets (lot 7).
+- Create: Interiors 0.6.1 : banquettes, comptées dans la capacité des trains.
+- Create Copycats+ 3.0.4 : décoratif, ignoré.
+- Create Aeronautics 1.1.3 : ignoré pour l'instant.
+- La présence de chaque mod est détectée par projet ; les fonctions dépendantes ne s'activent que si le mod est présent.
+- Map solo : les flux sont ceux des trains, pas des passagers.
+
+## Méthode de travail
+
+- Suivi : projet GitHub, une issue par lot, une sous-issue par fonctionnalité.
+- **Toute issue créée par Claude est d'abord un brouillon (draft item du projet GitHub)**, validé et converti manuellement par Tristan. Indiquer le lot parent dans le corps du brouillon ; le lien parent/sous-issue est fait après conversion.
+- Branches : le lot 0 se fait sur `main`. Pour les lots suivants, une branche de lot (`lot/N-nom`) créée à la rédaction du lot, et une branche par fonctionnalité créée depuis la branche du lot (`feat/N-nom`).
+- PR fonctionnalité → lot : CI (tests + lint), case à cocher de recette manuelle dans la PR, revue de code (`/code-review`) et simplification (`/simplify`) avant fusion.
+- PR lot → main : CI avec tous les tests + build Windows et Linux.
+- Pas de dispositif de sécurité dédié.
+- Chaque lot est développé fonctionnalité par fonctionnalité, l'essentiel d'abord.
+
+## Documents de lot
+
+Chaque lot a son document `docs/lots/lot-N.md`, créé au démarrage du lot, avec 4 parties :
+1. Spécifications (périmètre, tâches, choix techniques)
+2. Décisions (datées et justifiées)
+3. Écarts avec le plan initial (toujours à faire valider par Tristan avant de les appliquer)
+4. Jeu de recette (map de test d'abord, puis map à 5 lignes)
+
+## Données de test
+
+- Map de test : 1 ligne, 1 station, peu de signaux. Versionnée dans le dépôt et enrichie au besoin.
+- Map principale : 5 lignes, avec des données Navigator (groupes de gares, alias, lignes).
+
+## Langue
+
+Échanges et documents en français.
