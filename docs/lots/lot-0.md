@@ -44,9 +44,9 @@ rester neutre vis-à-vis de l'interface.
 | F5 | Design de l'interface | F3, F4 | [`docs/maquettes/`](../maquettes/) | **validé** (14/12) |
 | F6 | Mise en place | — | squelette Go, `README`, CI, build, `testdata/` | **livrée** (14/12) |
 
-**La détection des mods** est traitée dans F2 (architecture) et sa recette dans
-R-05/R-06. **La CI et le build** font partie de F6. Ces deux sujets ne sont pas des
-fonctionnalités distinctes, conformément au découpage du plan.
+**La détection des mods** est *conçue* dans F2 (architecture) ; sa recette, R-05 et
+R-06, relève du lot 1 (§4.2). **La CI et le build** font partie de F6. Ces deux
+sujets ne sont pas des fonctionnalités distinctes, conformément au découpage du plan.
 
 F1 et F6 sont indépendantes et peuvent avancer en parallèle.
 
@@ -478,43 +478,66 @@ pas encore tourné**, cela demandant une PR, donc un commit — qui revient à T
 
 ## 4. Jeu de recette
 
-Le lot 0 ne livrant pas de fonctionnalité utilisateur, la recette porte sur les
+Le lot 0 ne livrant pas de fonctionnalité utilisateur, sa recette porte sur les
 livrables documentaires et sur le squelette technique.
 
 Les cas chiffrés s'exécutent sur l'extrait figé de `testdata/` (E-02), et non sur les
 maps en jeu : Midway évolue encore, notamment le regroupement à venir de la ligne F
 et des deux lignes de tram.
 
-| # | Cas de test | Attendu |
-| --- | --- | --- |
-| R-01 | `go build ./...` sur le squelette | Compile sans erreur |
-| R-02 | Build croisé Windows et Linux avec `CGO_ENABLED=0` | Deux exécutables produits |
-| R-02 bis | Exécution de l'exécutable produit : démarrage, page servie, réponse de l'API | L'URL locale s'affiche, la page et l'API répondent, l'écoute est restreinte à `127.0.0.1` |
-| R-03 | Lecture du `create_tracks.dat` d'`Elderland` | `RailGraphs`, `SignalBlocks`, `Trains`, `DimensionPalette` lus |
-| R-04 | Lecture du `create_tracks.dat` de `Midway` (1,47 Mo) | Lecture complète sans erreur ni saturation mémoire |
-| R-05 | Détection des mods sur `Elderland` | Electro Energetics : **déclaré sans données**. Navigator : **déclaré sans données** (0 ligne) |
-| R-06 | Détection des mods sur `Midway` | Electro Energetics : **actif**. Navigator : **actif** |
-| R-07 | Horodatage des fichiers des deux maps, avant et après exécution | **Identique** : aucune écriture dans la map |
-| R-07 bis | Empreinte SHA-256 des fichiers de `testdata/` avant et après extraction, sur les deux maps | **Identique** — vérifié le 14/12/2026, et vérifié aussi que le test échoue si un fichier est ajouté |
-| R-07 ter | Complétude de l'extrait `testdata/` | Les 12 fichiers attendus sont présents et non vides |
-| R-08 | Décodage d'un identifiant stable (`TAG_Int_Array` de 4 entiers) | UUID conforme à celui affiché en jeu |
-| R-09 | Lignes actives relevées sur l'extrait de `Midway` | Compte et UUID conformes au relevé figé dans `testdata/` |
-| R-10 | Déduction d'une ligne sur `Elderland`, sans Navigator | Ligne déduite de l'horaire cyclique, origine « horaires Create », 2 arrêts et 1 point de passage |
-| R-11 | Lecture du **point de passage** d'`Elderland` | L'entrée portant `railways:waypoint_destination` est lue comme point de passage sur le couple (ligne, station), sans condition de délai |
-| R-12 | Création d'un fichier projet vide depuis `schema.sql` | Base SQLite créée, schéma conforme |
-| R-12 bis | **Réimport complet après saisie** : vider et reconstruire les tables `extrait_*`, avec une gare renommée et une gare détruite | Toutes les données `saisi_*` intactes, le nom de ligne saisi toujours rattaché malgré le renommage, la donnée orpheline convertie en conflit `pending` |
-| R-12 ter | Réimport avec réattribution de l'identifiant d'une composition | Nom et livrées retrouvés, grâce au rattachement par signature |
-| R-12 quater | Export YAML des données saisies, puis réimport du fichier inchangé (D-04) | Aucun changement détecté ; l'opération est tracée dans `sync_export` |
-| R-12 quinquies | Réimport d'un fichier YAML volontairement erroné | Rejet avec l'emplacement de l'erreur dans `sync_export_issue` ; aucune application partielle silencieuse |
-| R-13 | CI sur une PR de test | Tests et lint au vert |
-| R-14 | Règles de dépendance de l'architecture (`internal/arch`) | `ui` n'importe ni `nbt` ni `reader` ; `model` et `nbt` ne dépendent d'aucun module interne ; `analysis` ne fait aucune entrée/sortie |
-| R-15 | Ajout délibéré d'un import interdit dans `ui` | Le test de dépendance **échoue** — vérifié le 14/12/2026, les règles ne sont pas décoratives |
-| R-16 | Démarrage sans option : le navigateur s'ouvre (I-01) | L'interface s'affiche ; l'URL reste visible dans le terminal |
-| R-17 | Démarrage avec `-no-browser` | La page est servie, aucun navigateur ouvert — vérifié le 14/12/2026 |
-| R-18 | Relecture des documents d'architecture, de modèle de données et des maquettes | Validés par Tristan |
+### 4.1 Recette du lot 0
+
+Ces cas portent sur ce que le lot 0 livre réellement. Tous ont été exécutés, sauf
+R-13 et R-18 qui restent ouverts.
+
+| # | Cas de test | Attendu | État |
+| --- | --- | --- | --- |
+| R-01 | `go build ./...` sur le squelette | Compile sans erreur | ✅ 14/12 |
+| R-02 | Build croisé Windows et Linux avec `CGO_ENABLED=0` | Deux exécutables produits | ✅ 14/12 — trois cibles : Windows amd64, Linux amd64, Linux arm64 |
+| R-02 bis | Exécution de l'exécutable produit : démarrage, page servie, réponse de l'API | L'URL locale s'affiche, la page répond, l'écoute est restreinte à `127.0.0.1` | ✅ 14/12 |
+| R-07 bis | Empreinte SHA-256 des fichiers de `testdata/` avant et après exécution des tests | **Identique** | ✅ 14/12 — et vérifié que le test échoue si un fichier est ajouté |
+| R-07 ter | Complétude de l'extrait `testdata/` | Les 12 fichiers attendus sont présents et non vides | ✅ 14/12 — `TestExtractIsComplete` |
+| R-08 | Décodage d'un identifiant stable (`TAG_Int_Array` de 4 entiers) | UUID conforme à celui affiché en jeu | ✅ 14/12 — `TestUUIDFromInts` |
+| R-14 | Règles de dépendance de l'architecture (`internal/arch`) | `ui` n'importe ni `nbt` ni `reader` ; `model` et `nbt` ne dépendent d'aucun module interne ; `analysis` ne fait aucune entrée/sortie | ✅ 14/12 |
+| R-15 | Ajout délibéré d'un import interdit dans `ui` | Le test de dépendance **échoue** | ✅ 14/12 — les règles ne sont pas décoratives |
+| R-16 | Démarrage sans option : le navigateur s'ouvre (I-01) | L'interface s'affiche ; l'URL reste visible dans le terminal | ✅ 14/12 |
+| R-17 | Démarrage avec `-no-browser` | La page est servie, aucun navigateur ouvert | ✅ 14/12 |
+| R-13 | CI sur une PR de test | Tests et lint au vert | ⬜ **ouvert** — demande la PR `lot/0` → `main` |
+| R-18 | Relecture des documents d'architecture, de modèle de données et des maquettes | Validés par Tristan | ⬜ **ouvert** |
+
+### 4.2 Engagements de recette pour les lots suivants
+
+Ces cas ont été rédigés pendant le lot 0, parce que c'est là que les décisions qu'ils
+vérifient ont été prises. **Ils ne sont pas passables au lot 0** : le squelette ne
+contient ni décodeur NBT, ni extracteur, ni accès au fichier projet — seulement les
+types, l'interface `Extractor` et les règles de dépendance.
+
+Ils sont repris dans le document du lot indiqué, et c'est là qu'ils seront exécutés.
+
+| # | Cas de test | Attendu | Lot |
+| --- | --- | --- | --- |
+| R-03 | Lecture du `create_tracks.dat` d'`Elderland` | `RailGraphs`, `SignalBlocks`, `Trains`, `DimensionPalette` lus | 1 |
+| R-04 | Lecture du `create_tracks.dat` de `Midway` (1,47 Mo) | Lecture complète sans erreur ni saturation mémoire | 1 |
+| R-05 | Détection des mods sur `Elderland` | Electro Energetics : **déclaré sans données**. Navigator : **déclaré sans données** (0 ligne) | 1 |
+| R-06 | Détection des mods sur `Midway` | Electro Energetics : **actif**. Navigator : **actif** | 1 |
+| R-07 | Horodatage des fichiers des deux maps en jeu, avant et après exécution | **Identique** : aucune écriture dans la map | 1 |
+| R-09 | Lignes actives relevées sur l'extrait de `Midway` | Compte et UUID conformes au relevé figé dans `testdata/` | 2 |
+| R-10 | Déduction d'une ligne sur `Elderland`, sans Navigator | Ligne déduite de l'horaire cyclique, origine « horaires Create », 2 arrêts et 1 point de passage | 2 |
+| R-11 | Lecture du **point de passage** d'`Elderland` | L'entrée portant `railways:waypoint_destination` est lue comme point de passage sur le couple (ligne, station), sans condition de délai | 2 |
+| R-12 | Création d'un fichier projet vide depuis `schema.sql` | Base SQLite créée, schéma conforme | 1 |
+| R-12 bis | **Réimport complet après saisie** : vider et reconstruire les tables `extrait_*`, avec une gare renommée et une gare détruite | Toutes les données `saisi_*` intactes, le nom de ligne saisi toujours rattaché malgré le renommage, la donnée orpheline convertie en conflit `pending` | 1 |
+| R-12 ter | Réimport avec réattribution de l'identifiant d'une composition | Nom et livrées retrouvés, grâce au rattachement par signature | 3 |
+| R-12 quater | Export YAML des données saisies, puis réimport du fichier inchangé (D-04) | Aucun changement détecté ; l'opération est tracée dans `sync_export` | 1 |
+| R-12 quinquies | Réimport d'un fichier YAML volontairement erroné | Rejet avec l'emplacement de l'erreur dans `sync_export_issue` ; aucune application partielle silencieuse | 1 |
+
+> Le schéma de F4 a bien été **vérifié** pendant le lot 0, mais par un programme
+> jetable, hors du dépôt : application sur base neuve, 29 contraintes éprouvées sur
+> cas valides et invalides, survie des données saisies à un réimport complet, taille
+> aux volumes de Midway. R-12 et ses variantes demandent la même chose depuis
+> `internal/store`, qui reste à écrire.
 
 > R-07 est la recette de la règle absolue de lecture seule. Elle est rejouée à
-> chaque fin de lot.
+> chaque fin de lot. Au lot 0, c'est R-07 bis qui en tient lieu, sur l'extrait figé.
 >
 > R-10 est la recette de l'écart E-04 : elle prouve que l'outil produit une ligne
 > exploitable sur une map sans Navigator.

@@ -232,7 +232,9 @@ Le schéma n'est pas seulement écrit : il a été **exécuté**. C'est la leço
 | Taille aux volumes de Midway, avec 20 000 tronçons (≈ 10× le relevé) | **2,65 Mo** — aucun enjeu de volume |
 
 Les programmes de vérification sont jetables et n'ont pas été versionnés ; les cas
-correspondants sont repris dans le jeu de recette du lot 0 (R-12).
+correspondants sont repris comme engagements de recette du lot 1 (R-12 et variantes,
+voir `docs/lots/lot-0.md` §4.2) : ils seront rejoués depuis `internal/store`, qui
+reste à écrire.
 
 ---
 

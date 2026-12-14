@@ -291,7 +291,9 @@ qui rend l'outil utilisable sur toute map Create.
 
 **Test de non-régression de la lecture seule** : relever l'empreinte de chaque fichier
 de la sauvegarde avant et après un import complet, et échouer à la moindre différence.
-C'est la recette R-07, exécutée en CI et pas seulement à la main.
+C'est la recette R-07, exécutée en CI et pas seulement à la main. Au lot 0, où aucun
+import n'existe encore, c'est R-07 bis qui en tient lieu : même vérification, sur
+l'extrait figé de `testdata/`.
 
 ---
 
