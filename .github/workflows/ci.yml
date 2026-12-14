@@ -19,7 +19,11 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version: "1.25"
+          # 1.26 et non 1.27 : golangci-lint 2.16.0, la dernière version, est
+          # construite avec Go 1.26 et refuse un module ciblant 1.27 (« the Go
+          # language version used to build golangci-lint is lower than the
+          # targeted Go version »). À relever dès que le linter suivra.
+          go-version: "1.26"
           check-latest: true
 
       - name: Vérifier le formatage
@@ -71,7 +75,8 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version: "1.25"
+          # Même version que le job de lint, voir le commentaire plus haut.
+          go-version: "1.26"
           check-latest: true
 
       - name: Construire les deux exécutables
