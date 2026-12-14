@@ -1,0 +1,28 @@
+package model
+
+// ModState is the three-level state of a mod (décision D-03).
+//
+// La liste déclarée par NeoForge ne suffit pas : les deux maps de test déclarent
+// les mêmes 28 mods pour des contenus très différents. C'est le contenu qui
+// tranche, jamais la seule présence.
+type ModState string
+
+const (
+	// ModAbsent : non déclaré dans level.dat.
+	ModAbsent ModState = "absent"
+	// ModDeclared : déclaré, mais sans donnée exploitable. État normal, pas une
+	// anomalie — un mod installé et inutilisé est un cas courant.
+	ModDeclared ModState = "declared"
+	// ModActive : déclaré ET porteur de données exploitables.
+	ModActive ModState = "active"
+)
+
+// Mod is a mod and how it was classified.
+type Mod struct {
+	ID      string
+	Version string
+	State   ModState
+	// Evidence explique ce qui a permis de trancher, pour que l'interface
+	// justifie un état au lieu de l'asséner.
+	Evidence string
+}
