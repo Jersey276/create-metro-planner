@@ -1,6 +1,6 @@
 # Lot 0 : Préparation
 
-Statut : **livré, en attente de la CI** · Démarré le 12/12/2026 · Terminé le 14/12/2026
+Statut : **livré, recette complète** · Démarré le 12/12/2026 · Terminé le 14/12/2026
 Branche : `lot/0`
 
 > Le `CLAUDE.md` prévoit que « le lot 0 se fait sur `main` ». Le travail a en fait été
@@ -487,8 +487,8 @@ et des deux lignes de tram.
 
 ### 4.1 Recette du lot 0
 
-Ces cas portent sur ce que le lot 0 livre réellement. Tous ont été exécutés, sauf
-R-13 et R-18 qui restent ouverts.
+Ces cas portent sur ce que le lot 0 livre réellement. **Tous ont été exécutés et
+passent.**
 
 | # | Cas de test | Attendu | État |
 | --- | --- | --- | --- |
@@ -502,8 +502,8 @@ R-13 et R-18 qui restent ouverts.
 | R-15 | Ajout délibéré d'un import interdit dans `ui` | Le test de dépendance **échoue** | ✅ 14/12 — les règles ne sont pas décoratives |
 | R-16 | Démarrage sans option : le navigateur s'ouvre (I-01) | L'interface s'affiche ; l'URL reste visible dans le terminal | ✅ 14/12 |
 | R-17 | Démarrage avec `-no-browser` | La page est servie, aucun navigateur ouvert | ✅ 14/12 |
-| R-13 | CI sur une PR de test | Tests et lint au vert | ⬜ **ouvert** — demande la PR `lot/0` → `main` |
-| R-18 | Relecture des documents d'architecture, de modèle de données et des maquettes | Validés par Tristan | ⬜ **ouvert** |
+| R-13 | CI sur une PR de test | Tests et lint au vert | ✅ 14/12 — run [49297291331](https://github.com/Jersey276/create-metro-planner/actions/runs/49297291331), les deux jobs au vert |
+| R-18 | Relecture des documents d'architecture, de modèle de données et des maquettes | Validés par Tristan | ✅ 14/12 — validé par Tristan |
 
 ### 4.2 Engagements de recette pour les lots suivants
 

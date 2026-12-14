@@ -17,7 +17,7 @@ encore livrée.
 
 | Lot | Objet | État |
 | --- | --- | --- |
-| 0 | Préparation : architecture, interface, modèle de données | **en cours** |
+| 0 | Préparation : architecture, interface, modèle de données | **livré**, recette complète |
 | 1 | Fondations : lecture des données et fichier projet | à faire |
 | 2 | Lignes, horaires et trains | à faire |
 | 3 | Réseaux et règles | à faire |
