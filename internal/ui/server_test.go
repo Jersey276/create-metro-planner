@@ -16,14 +16,16 @@ func TestServerServesEmbeddedAssets(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewServer : %v", err)
 	}
-	defer s.Close()
-	go s.Serve()
+	defer func() { _ = s.Close() }()
+	// Serve rend une erreur dès que Close ferme l'écouteur : c'est le cas nominal
+	// en fin de test, et elle n'est donc pas signalée.
+	go func() { _ = s.Serve() }()
 
 	resp, err := http.Get(s.URL())
 	if err != nil {
 		t.Fatalf("requête : %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("code HTTP = %d, attendu 200", resp.StatusCode)
@@ -40,7 +42,7 @@ func TestServerListensLocallyOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewServer : %v", err)
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 
 	if !strings.HasPrefix(s.Addr(), "127.0.0.1:") {
 		t.Errorf("écoute sur %s, attendu une adresse locale", s.Addr())

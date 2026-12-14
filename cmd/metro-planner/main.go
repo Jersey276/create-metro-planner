@@ -40,7 +40,9 @@ func run(addr string, openBrowser bool) error {
 	if err != nil {
 		return err
 	}
-	defer server.Close()
+	// L'erreur de fermeture est sans recours ici : la fonction rend déjà la main
+	// et le processus s'arrête juste après.
+	defer func() { _ = server.Close() }()
 
 	// L'URL est affichée dans tous les cas : c'est le seul moyen fiable de la
 	// connaître quand le port est attribué par le système, et le recours si
