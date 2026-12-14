@@ -10,10 +10,10 @@ Metro planner est un exécutable en Go qui lit une map Minecraft utilisant Creat
 
 - **Lecture seule** : l'outil ne modifie jamais la map. Tout ce qu'il produit (tableaux, recommandations) est appliqué à la main par le joueur.
 - **Versions** : Minecraft 1.21.1, NeoForge 21.1.264, Create 6.0.10.
-- **Mods pris en compte** : Create Railways Navigator (lignes, groupes de gares, alias), Steam 'n' Rails (écartements, types de voies, points de passage, sémaphores), Electro Energetics (électrification par caténaire ou 3e rail), Numismatics (tarification et billets), Interiors (banquettes), Copycats+ (décoratif). Create Aeronautics est ignoré pour l'instant.
+- **Mods pris en compte** : Create Railways Navigator (lignes, groupes de gares, alias), Steam 'n' Rails (écartements et types de voies, portés par le matériau de voie, sémaphores, **points de passage** via l'instruction `railways:waypoint_destination`), Electro Energetics (électrification par caténaire ou 3e rail), Numismatics (tarification et billets), Interiors (banquettes), Copycats+ (décoratif). Create Aeronautics est ignoré pour l'instant.
 - **Map solo** : les flux sont ceux des trains, pas des passagers.
 - **Interface** : organisée en onglets, avec un interrupteur vers le mode technique.
-- **Données de test** : une map à 1 ligne, puis une map à 5 lignes.
+- **Données de test** : `Elderland` (map de test : aucune ligne Navigator, 2 quais, 1 train suivi) puis `Midway` (map principale : une dizaine de lignes, 76 quais, 38 trains).
 
 **Ordre des lots**
 
@@ -48,10 +48,12 @@ Chaque lot est détaillé dans son propre document, créé au démarrage du lot 
 
 ## Lot 0 : Préparation
 
+> Document du lot : [`lots/lot-0.md`](lots/lot-0.md) — en cours.
+
 Ce lot prépare l'application avant d'écrire le code des fonctionnalités. Il se termine quand l'architecture et les maquettes sont validées.
 
 - **Exploration des maps** : examen des deux sauvegardes pour confirmer quelles données Create, Navigator et les autres mods enregistrent réellement, et sous quelle forme.
-- **Choix de l'interface** : application de bureau ou interface web locale intégrée à l'exécutable.
+- **Choix de l'interface** : tranché en F3 — interface web locale intégrée à l'exécutable (décision D-02).
 - **Architecture** : découpage de l'application en modules (lecture de la map, modèle de données, stockage, analyses, rendu des cartes, interface) et règles de dépendance entre eux.
 - **Modèle de données** : schéma du fichier projet SQLite (données extraites, données saisies, préréglages).
 - **Design de l'interface** : maquettes des onglets principaux et du mode technique.
@@ -63,14 +65,14 @@ Ce lot lit la sauvegarde sans la modifier et construit le fichier projet sur leq
 
 **Lecture des données**
 
-- Données ferroviaires de Create (NBT du dossier `data/`) : réseau de voies, gares, signaux, trains, wagons et horaires.
-- Données de Create Railways Navigator : lignes, groupes de gares, alias.
-- Blocs du monde (fichiers `region/`) : caténaires et 3e rail, quais, équipements autour des gares, altitude et relief.
-- Données spécifiques à Steam 'n' Rails : écartements, types de voies, instructions de point de passage, voies entre dimensions.
+- Données ferroviaires de Create (NBT du dossier `data/`) : réseau de voies, signaux, trains, wagons et horaires. Les **gares** sont dans `create_tracks.dat`, pas dans les blocs du monde : elles portent nom, identifiant et position du bloc associé.
+- Données de Create Railways Navigator : groupes de gares (nom de gare et libellé de quai), alias. Les lignes se lisent dans les horaires des trains.
+- Blocs du monde (fichiers `region/`, format Anvil) : électrification, quais, équipements autour des gares, altitude et relief. Volume important (plus de 600 Mo sur la map principale) : la lecture cible les régions utiles.
+- Données spécifiques à Steam 'n' Rails : écartements et types de voies (portés par le champ `Material` de chaque tronçon, par exemple `railways:monorail`), voies entre dimensions.
 
 **Détection des mods**
 
-À l'import, l'outil identifie les mods utilisés par la map et n'active que les fonctions correspondantes. La méthode fiable (liste enregistrée par NeoForge ou présence de données et de blocs) sera choisie après examen des deux maps.
+À l'import, l'outil identifie les mods utilisés par la map et n'active que les fonctions correspondantes. La liste enregistrée par NeoForge (`level.dat` → `fml/LoadingModList`) ne suffit pas : les deux maps de test déclarent les mêmes 28 mods pour des contenus très différents. Un mod est donc « actif » seulement s'il est déclaré **et** porteur de données exploitables, ce qui donne trois états : absent, déclaré sans données, actif.
 
 **Fichier projet**
 
@@ -78,6 +80,7 @@ Ce lot lit la sauvegarde sans la modifier et construit le fichier projet sur leq
 - Deux familles de données : celles extraites de la map, régénérées à chaque import, et celles saisies par le joueur (réseaux, règles, types de stations, noms de compositions, livrées).
 - Les données saisies sont rattachées aux identifiants stables de Create, pas aux noms.
 - Structure prévue pour gérer plus tard plusieurs projets et l'export d'un projet.
+- **Export et réimport des données saisies en YAML** (décision D-04, lot 0 F4) : sauvegarde lisible, suivie dans Git, et saisie en masse. Le réimport est explicite et valide le fichier ; un fichier édité à la main n'est jamais appliqué partiellement en silence. Le schéma prévoit une version de format distincte de celle du schéma.
 
 **Synchronisation**
 
@@ -93,10 +96,13 @@ C'est le lot prioritaire : il donne une vue claire de chaque ligne, de ses horai
 
 **Lignes et horaires**
 
-- Les lignes viennent de Navigator, et chaque train est rattaché à une ligne via Navigator. Un train sans ligne est signalé « non rattaché » (niveau info).
-- Chaque ligne distingue ses **arrêts** (avec temps d'arrêt) et ses **points de passage** (traversés sans arrêt, via l'instruction de Steam 'n' Rails).
+- Une ligne a trois **origines** possibles, par ordre de priorité : Navigator, déduite des horaires Create, ou saisie à la main. Chaque ligne porte son origine, et l'outil reste utilisable sur une map sans Navigator. Un train sans ligne est signalé « non rattaché » (niveau info).
+- Le rattachement d'un train à une ligne se lit dans son horaire Create, via l'instruction `createrailwaysnavigator:travel_section` (champs `TrainLine`, `TrainCategory`).
+- Une ligne porte aussi un **statut**, actif ou historique : le journal des départs de Navigator conserve des lignes supprimées.
+- **Nom et couleur d'une ligne sont saisis par le joueur** : la sauvegarde ne les contient nulle part, seuls les identifiants existent. Ils sont rattachés à l'identifiant de la ligne.
+- Chaque ligne distingue ses **arrêts** (avec temps d'arrêt) et ses **points de passage** (traversés sans arrêt). Un point de passage se lit sur l'`Id` de l'instruction d'horaire : `railways:waypoint_destination` (Steam 'n' Rails) au lieu de `create:destination`, sans condition `create:delay`. Dans le graphe, c'est une `create:station` ordinaire : l'attribut porte donc sur le couple (ligne, station), pas sur la station seule. Steam 'n' Rails est nécessaire pour qu'un point de passage existe. Relevé le 14/12/2026.
 - Horaires affichés par ligne et par gare.
-- Temps de parcours estimés à partir de la longueur des voies et de la vitesse des trains.
+- Temps de parcours **mesurés** par Navigator quand ils existent (`Dwell`, `Leg`, `TotalDuration`), estimés à partir de la longueur des voies et de la vitesse des trains en repli.
 - Détection des incohérences : gare introuvable, horaire qui boucle mal, etc.
 
 **Trains**
@@ -147,6 +153,8 @@ Une règle non respectée n'est jamais bloquante. Elle est signalée selon trois
 
 Le mode technique est un onglet-interrupteur qui change les options disponibles dans toutes les vues et affiche les détails avancés du réseau.
 
+Les détails spatiaux de ce lot (altitude, pentes, souterrain / sol / viaduc, tronçons électrifiés, cantons, aiguillages) s'affichent sur la **vue géographique** de la carte interactive décidée en lot 0 F3 (écart E-07). Le lot 4 précédant le lot 5, l'ordonnancement est à trancher à son démarrage : carte construite au lot 5 avec des tableaux d'abord, ou inversion des deux lots.
+
 **Types de stations**
 
 Le type est détecté par un préfixe dans le nom de la station. Les préfixes sont réglés dans un préréglage par projet, et chaque station peut être forcée à la main.
@@ -165,7 +173,7 @@ Une station peut être un arrêt pour une ligne et un point de passage pour une 
 - Stations techniques (garages, ateliers).
 - Signaux, sémaphores, aiguillages, cantons.
 - Longueur des quais : longueur utile (voie disponible entre la station et le signal ou l'aiguillage suivant) et, en option, quai physique mesuré en parcourant les blocs le long de la voie.
-- Équipements des stations, cherchés dans une zone réglable autour de chaque station, via un catalogue configurable de blocs : affichages, ascenseurs, vendeurs de billets, portes palières, escalators et portiques (à préciser).
+- Équipements des stations, cherchés dans une zone réglable autour de chaque station, via un catalogue configurable de blocs : affichages, ascenseurs, vendeurs de billets, portes palières, escalators et portiques (à préciser). **Réserve** : escalators et vendeurs peuvent se trouver hors de toute station, et les tapis roulants de Create ne se distinguent pas d'un convoyeur industriel. La prise en charge de ces équipements et leur critère de rattachement sont à trancher au démarrage du lot.
 - Hauteur des lignes : altitude, pentes, et position souterrain / au sol / viaduc par comparaison avec le relief.
 - Tronçons électrifiés et système utilisé.
 
@@ -173,14 +181,23 @@ D'autres détails pourront s'ajouter pendant le lot.
 
 ## Lot 5 : Carte du réseau
 
-Ce lot produit un plan schématique du réseau, sous forme de PNG et de Tableau Minecraft à poser dans le monde.
+Ce lot produit un plan schématique du réseau, sous forme de PNG et de Tableau Minecraft à poser dans le monde, **et la carte interactive de l'interface** (écart E-07).
+
+**Carte interactive**, à deux vues distinctes, décidée en lot 0 F3 :
+
+| Vue | Géométrie | Ce qu'elle porte |
+| --- | --- | --- |
+| Schématique | Déformée : segments à 0°, 45° ou 90° | Lecture du réseau : lignes, correspondances, dessertes |
+| Géographique | Vraies coordonnées du monde | Données spatiales du lot 4 : altitude, pentes, souterrain / sol / viaduc, électrification, cantons |
+
+La vue géographique n'est pas une option de la schématique : celle-ci déforme la géométrie par construction et ne peut donc pas porter des données qui dépendent des positions réelles. Interactions attendues : zoom et déplacement, sélection d'une station, lecture d'un tronçon.
 
 **Principe**
 
 1. Partir des vraies positions des gares et du tracé des voies.
 2. Filtrer selon la sélection : réseau, lignes et stations à afficher. Les stations non commerciales sont masquées hors mode technique.
 3. Simplifier en graphe de lignes : stations et embranchements reliés par des segments.
-4. Schématiser façon plan de métro : segments horizontaux, verticaux ou à 45°, orientation générale conservée, lignes parallèles côte à côte sur les tronçons partagés. Un rendu géographique simplifié est proposé en option.
+4. Schématiser façon plan de métro : segments horizontaux, verticaux ou à 45°, orientation générale conservée, lignes parallèles côte à côte sur les tronçons partagés. La vue géographique, elle, conserve les positions réelles sans schématisation.
 5. Calculer la taille en blocs selon le réseau (par exemple 4×5), ou utiliser une taille imposée (jusqu'à 16×16).
 6. Dessiner : une couleur par ligne, des points pour les stations, des points plus gros pour les correspondances, pas de noms de stations.
 
@@ -212,7 +229,7 @@ Les réglages de vitesse réellement possibles avec Create et Steam 'n' Rails se
 
 ## Lot 7 : Tarification et suite
 
-Le dernier lot ajoute la tarification avec Numismatics : tarifs par réseau ou par zone, intégrés aux règles de réseau, et repérage des points de vente autour des gares.
+Le dernier lot ajoute la tarification avec Numismatics : tarifs par réseau ou par zone, intégrés aux règles de réseau, et repérage des points de vente autour des gares. Les blocs `numismatics:vendor` sont localisables par coordonnées, mais tous n'appartiennent pas à une gare : le critère de rattachement, et le fait de les gérer ou non, sont à trancher au démarrage du lot.
 
 **Pour plus tard**
 
@@ -223,8 +240,12 @@ Le dernier lot ajoute la tarification avec Numismatics : tarifs par réseau ou p
 
 ## Questions ouvertes
 
-- [ ] Type d'interface pour les onglets : application de bureau ou interface web locale intégrée à l'exécutable ?
-- [ ] Les données saisies doivent-elles pouvoir s'éditer à la main hors de l'outil ?
-- [ ] Dépôt des deux maps (dossiers `data/` et `region/` au minimum) pour démarrer le lot 1.
-- [ ] Blocs ou mods utilisés pour les escalators et les portiques.
+- [x] Type d'interface pour les onglets : **interface web locale intégrée à l'exécutable** (serveur HTTP sur `127.0.0.1` + `embed.FS`), tranché en lot 0 F3 — décision D-02. Fyne et Wails sont incompatibles avec la règle « pas de cgo » : voir [`lots/lot-0.md`](lots/lot-0.md) et [`choix-interface.md`](choix-interface.md).
+- [x] Les données saisies **s'exportent et se réimportent en YAML** (décision D-04, lot 0 F4). SQLite reste la source de vérité ; le réimport est explicite. Voir [`modele-donnees.md`](modele-donnees.md).
+- [x] Dépôt des deux maps pour démarrer le lot 1 — maps localisées et explorées, voir [`exploration-maps.md`](exploration-maps.md).
+- [x] **Où lire le nom et la couleur d'une ligne** : nulle part. Ni `data/` ni `region/` ne les contiennent — ils sont **saisis par le joueur**, rattachés à l'UUID de la ligne.
+- [x] Forme d'un **point de passage** : instruction `railways:waypoint_destination` de Steam 'n' Rails, sans condition `create:delay` ; dans le graphe, c'est une `create:station` ordinaire. Relevé le 14/12/2026 sur `Elderland`. Voir [`exploration-maps.md`](exploration-maps.md) §5.
+- [ ] Rôle du mod `create_parallel_tracks`, déclaré sur les deux maps mais absent de ce plan.
+- [x] Blocs utilisés pour les **escalators** : mod `escalated` (bloc `escalated:walkway`), et tapis roulants de Create pour les autres cas. Les **portiques** restent à identifier.
+- [ ] Escalators et points de vente : sont-ils gérés, et selon quel critère de rattachement ? Ils peuvent se trouver hors de toute station, donc la recherche par proximité ne suffit pas (à trancher aux lots 4 et 7).
 - [ ] Liste définitive des règles de réseau (au lot 3).

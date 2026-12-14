@@ -1,0 +1,12 @@
+/* Aucune feuille de style externe : l'outil doit fonctionner hors ligne. */
+body {
+  margin: 0;
+  padding: 2rem;
+  font-family: system-ui, sans-serif;
+  background: #fbfbfd;
+  color: #1c1c22;
+  line-height: 1.5;
+}
+
+h1 { margin: 0; font-size: 1.5rem; }
+.sous-titre { margin: 0.25rem 0 0; color: #65656f; font-size: 0.875rem; }

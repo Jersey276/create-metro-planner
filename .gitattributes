@@ -1,0 +1,11 @@
+# Normalisation des fins de ligne, indépendante de la configuration de chaque
+# poste. Sans ce fichier, `core.autocrlf=true` (courant sous Windows) extrait les
+# sources en CRLF, et `gofmt -l` signale alors tous les fichiers Go.
+* text=auto eol=lf
+
+# Fichiers binaires : aucune conversion, sous peine de corruption.
+*.dat    binary
+*.nbt    binary
+*.mca    binary
+*.exe    binary
+*.png    binary

@@ -1,0 +1,30 @@
+# Exécutables
+/metro-planner
+/metro-planner.exe
+/dist/
+*.exe
+*.test
+
+# Fichiers projet générés par l'outil
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Dossiers de sortie : tout ce que l'outil produit, jamais dans la map
+/out/
+/output/
+
+# Export YAML des données saisies (décision D-04) : propre à chaque joueur
+/export/
+
+# Outils et éditeurs
+.idea/
+.vscode/
+.obsidian/
+*.swp
+.DS_Store
+
+# Couverture
+coverage.out
+coverage.html

@@ -1,0 +1,556 @@
+# Exploration des données des maps (lot 0 — F1)
+
+Relevé du **12/12/2026**, sur les deux sauvegardes de `%APPDATA%/.minecraft/saves/`.
+Lecture seule : aucun fichier de map n'a été modifié.
+
+Ce document décrit **la structure** des données. Les décomptes qui l'accompagnent sont
+un état daté du réseau et peuvent changer d'une partie à l'autre : ils servent à
+étayer les conclusions, pas de valeurs de référence. Les cas de recette chiffrés
+seront figés sur l'extrait `testdata/` (écart E-02).
+
+> **État connu au moment du relevé** : la ligne D de Midway vient d'être refondue en
+> une ligne unique. La ligne **F** et les deux lignes de **tram** sont encore
+> dédoublées par sens et doivent être regroupées. Les décomptes ci-dessous reflètent
+> cet état intermédiaire.
+
+---
+
+## 1. Rôle des deux maps
+
+| | `Elderland` | `Midway` |
+| --- | --- | --- |
+| Rôle | **map de test** | **map principale** |
+| `create_tracks.dat` | 37 Ko | 1,47 Mo |
+| Graphes de voies | — | 21 |
+| Cantons (`SignalBlocks`) | 61 | 3 334 |
+| Trains (`create_tracks.dat`) | 3 | 38 |
+| Quais au journal des départs | 2 | 76 |
+| Lignes Navigator actives | **0** | 10 |
+| Groupes de gares (`StationTags`) | 0 | 27 |
+| `electroenergetics_infrastructure.dat` | **absent** | 127 Ko |
+
+Elderland n'a **aucune ligne Navigator** : son train circule sur son seul horaire
+Create. C'est le cas de test naturel du « train non rattaché » prévu au lot 2, et
+le cas de référence d'une map exploitable sans Navigator.
+
+> Écart **E-01** : le plan annonçait « une map à 1 ligne, puis une map à 5 lignes ».
+> La répartition réelle est Elderland (test) / Midway (principale), et Midway compte
+> une dizaine de lignes, pas cinq.
+
+---
+
+## 2. Format des fichiers
+
+Tous les fichiers de `data/` sont du **NBT compressé gzip** (signature `1f 8b`),
+racine `TAG_Compound` anonyme. Les 13 types de tags standard suffisent : aucun
+format propriétaire n'a été rencontré.
+
+Les **identifiants stables** sont des `TAG_Int_Array` de 4 entiers signés,
+big-endian, à décoder en UUID. Ce sont eux qui servent de clé de rattachement
+pour les données saisies (lot 1), jamais les noms.
+
+| Fichier | Contenu utile |
+| --- | --- |
+| `data/create_tracks.dat` | `RailGraphs` (voies, **gares**, aiguillages), `SignalBlocks`, `Trains`, `DimensionPalette` |
+| `data/createrailwaysnavigator_train_data.nbt` | `DepartureLog`, `Trains` (temps mesurés), `RetiredTrains` |
+| `data/createrailwaysnavigator_global_settings.nbt` | `StationTags` (**groupes de gares**), `TrainLines` (vide), `TrainCategories`, listes noires |
+| `data/electroenergetics_infrastructure.dat` | `Devices`, `Nodes`, `Catenary` (Midway seulement) |
+| `level.dat` | `fml/LoadingModList` : liste des mods et versions |
+| `region/` | blocs du monde, au format **Anvil** (`.mca`) : 178 fichiers et 624 Mo sur Midway, 72 fichiers et 359 Mo sur Elderland |
+
+Les fichiers `region/` ne sont pas du NBT simple : chaque fichier contient une table
+d'index de 4 096 octets puis 1 024 emplacements de chunk, chacun compressé
+séparément (gzip, zlib ou brut, selon un octet de schéma). Leur volume impose de
+cibler les régions utiles plutôt que de tout parcourir.
+
+---
+
+## 3. Réseau de voies
+
+`create_tracks.dat` → `RailGraphs` : une liste de graphes indépendants (21 sur Midway),
+chacun avec un `Id` (UUID), une `Color` et une liste de `Nodes`.
+
+Chaque nœud porte :
+
+- `Location/Pos` — `TAG_Int_Array` de 3 entiers : coordonnées X, Y, Z du bloc.
+- `Location/D` — index de dimension, à résoudre via `DimensionPalette`.
+- `EdgeData/Material` — **le type de voie**, et donc l'écartement.
+- `EdgeData/Signals/PassiveGroup` — rattachement à un groupe de signaux.
+- `To` — index du nœud relié, ce qui fait du graphe une liste d'adjacence.
+
+**Matériaux relevés sur Midway** — c'est ici que Steam 'n' Rails se manifeste :
+
+| Matériau | Occurrences | Origine |
+| --- | --- | --- |
+| `create:andesite` | 2 081 | Create |
+| `railways:blackstone_wide` | 20 | Steam 'n' Rails (voie large) |
+| `railways:tieless` | 10 | Steam 'n' Rails |
+| `railways:monorail` | 10 | Steam 'n' Rails (monorail) |
+
+L'écartement n'est donc **pas** un champ distinct : il est porté par le matériau de
+voie. La correspondance matériau → écartement devra être tabulée au lot 1.
+
+La position des nœuds et la topologie (`To`) fournissent la longueur des tronçons
+nécessaire aux lots 5 et 6, par distance entre positions successives.
+
+---
+
+### 3.1 Gares
+
+Les gares ne sont **pas** dans les blocs du monde mais dans
+`create_tracks.dat → RailGraphs[].Points`, aux côtés des autres points
+d'infrastructure du graphe :
+
+| Clé de `Points` | Contenu |
+| --- | --- |
+| `create:station` | les gares |
+| `railways:switch` | aiguillages Steam 'n' Rails |
+| `railways:buffer` | heurtoirs |
+| `railways:coupler` | attelages |
+| `createrailwaysnavigator:penalty_anchor` | pénalités d'itinéraire Navigator |
+
+Chaque gare porte :
+
+- `Name` — le nom affiché, par exemple `Kalington - platform C`.
+- `Id` — l'UUID stable, clé de rattachement des données saisies.
+- `BlockEntityPos` — position du bloc de gare dans le monde, lien vers `region/`.
+- `Edge` — les deux extrémités du tronçon de voie, et `Position` le point exact dessus.
+- `Assembling`, `Ports`, `BlockEntityDimension`.
+
+Le bloc correspondant dans `region/` a l'identifiant **`create:track_station`** (129
+sur Midway) et porte `Id`, `Owner`, `TargetTrack`, `DoorControl` et ses coordonnées,
+mais **aucun nom** : le nom n'existe que dans `create_tracks.dat`. Les deux sources
+se rejoignent par l'`Id`.
+
+### 3.2 Groupes de gares
+
+`createrailwaysnavigator_global_settings.nbt → StationTags` (27 sur Midway) regroupe
+les quais d'une même gare :
+
+```
+TagName/Name  = "Admin Office"        ← nom de la gare
+StationData[] = [ { Name = "Admin Office A", Platform = "A" },
+                  { Name = "Admin Office B", Platform = "B" } ]
+Id, Owner, LastEditor, LastEditedTimestamp
+```
+
+C'est la donnée dont le plan a besoin pour les correspondances : elle relie plusieurs
+quais à une gare unique et fournit un **libellé de quai** (`Platform`) distinct du nom
+complet. Un libellé `Tram` y apparaît pour les quais de tram.
+
+---
+
+## 4. Lignes et rattachement des trains
+
+C'est le point le plus important de l'exploration, et il contredit une hypothèse
+du plan.
+
+### 4.1 `TrainLines` est vide dans les deux maps
+
+Le compound `createrailwaysnavigator_global_settings.nbt → TrainLines`, qui devrait
+porter la **définition** des lignes (nom, couleur, desserte), est **vide sur les deux
+maps**, alors que Midway exploite une dizaine de lignes. Les définitions de ligne ne
+sont donc pas lisibles à cet endroit.
+
+### 4.2 Le rattachement est dans les horaires Create
+
+Le lien train → ligne est porté par une **instruction d'horaire** de Navigator,
+dans `create_tracks.dat` :
+
+```
+Instruction
+  Id   = "createrailwaysnavigator:travel_section"
+  Data
+    TrainLine              (IntArray, 4)  ← UUID de la ligne
+    TrainCategory          (IntArray, 4)  ← UUID de la catégorie
+    Usable                 (Byte)
+    IncludePreviousStation (Byte)
+```
+
+Relevé sur Midway : 68 instructions `travel_section`, réparties sur 30 horaires
+rattachés à une ligne.
+
+**Conséquence** : une ligne est identifiée par son UUID et par l'ensemble des
+horaires qui la référencent. Son **nom affichable n'a été trouvé nulle part** dans
+`data/` — ni dans `TrainLines`, ni dans les horaires. Les noms usuels (A, B, C…)
+n'apparaissent que comme noms de **trains**, via `create:rename`. C'est une
+**lacune ouverte** (voir §9).
+
+### 4.3 Deux sources, deux vérités
+
+| Source | Répond à | Midway |
+| --- | --- | --- |
+| Horaires (`travel_section`) | quelles lignes sont desservies **maintenant** | 10 UUID |
+| Journal des départs (`DepartureLog`) | quelles lignes ont **déjà** circulé | 11 UUID |
+
+L'union fait 12 UUID. Les écarts s'expliquent entièrement :
+
+- Les deux anciens UUID de la ligne D (`107d1a27`, `8c7e99e8`) ne sont **plus dans
+  aucun horaire** mais subsistent au journal : ce sont des **lignes historiques**,
+  trace de la refonte.
+- L'UUID de la D refondue (`b1f78010`) est dans les horaires mais **pas encore** au
+  journal : ligne **active** dont aucun départ n'a encore été enregistré.
+
+**Les horaires sont la source de vérité.** Le journal des départs est un historique
+qui contient des lignes supprimées, et ne peut servir seul à établir la liste des
+lignes. Cette distinction actif/historique justifie le rapport de changements du lot 1.
+
+### 4.4 État des lignes de Midway au 12/12/2026
+
+| Ligne | UUID | Occurrences en horaire |
+| --- | --- | --- |
+| A | `3e646a4f` | 18 |
+| B | `752557d2` | 12 |
+| C | `75eb331f` | 24 |
+| D (refondue) | `b1f78010` | 6 |
+| E | `3f433d5c` | 2 |
+| G | `78910616` | 2 |
+| F — sens 1 | `c4e564de` | 1 |
+| F — sens 2 | `1a426cfb` | 1 |
+| Tram 1 | `b6faf0e6` | 1 |
+| Tram 2 | `ffff404c` | 1 |
+
+La ligne D refondue dessert ses 12 quais dans un **horaire cyclique unique**
+couvrant les deux sens (`Beaumarche B4 → … → Kalington E → … → Kalington D → …
+→ Beaumarche B3`). C'est le modèle cible : **une ligne = un UUID**, les deux sens
+dans le même horaire.
+
+F et les deux trams sont encore dédoublés par sens, et doivent être regroupés de la
+même façon. Le modèle de données n'a donc **pas** à gérer le rapprochement
+automatique de deux sens : c'est un état transitoire que le joueur résout en jeu.
+
+---
+
+## 5. Horaires
+
+`create_tracks.dat → Trains[].Runtime.Schedule` :
+
+- `Cyclic` (Byte) — parcours en boucle ou non.
+- `Entries` — liste d'entrées, chacune avec une `Instruction` et des `Conditions`.
+
+**Instructions relevées sur Midway** :
+
+| `Id` | Nombre | Rôle |
+| --- | --- | --- |
+| `create:destination` | 376 | gare desservie (`Data/Text`) |
+| `create:rename` | 28 | renomme le train en cours de route |
+| `createrailwaysnavigator:travel_section` | 68 | rattachement à une ligne |
+| `createrailwaysnavigator:reset_timings` | 8 | remise à zéro des temps |
+
+**Conditions** : `create:delay` (376), avec `TimeUnit` et `Value` — c'est le **temps
+d'arrêt** à chaque gare.
+
+La desserte ordonnée, les temps d'arrêt et la nature cyclique du parcours sont donc
+tous disponibles **sans Navigator**. Exemple complet d'Elderland, map sans aucune
+ligne Navigator :
+
+```
+[0] create:destination "Earlington 2"           + create:delay 20
+[1] create:rename      "Earlington"
+[2] create:destination "Elderland Roverside 1"  + create:delay 20
+[3] create:rename      "Elderland"
+Cyclic = 1
+```
+
+**Aucune instruction Steam 'n' Rails (`railways:*`) n'a été trouvée dans les
+horaires.** Les seuls espaces de noms rencontrés sont `create:`,
+`createrailwaysnavigator:` et `minecraft:`.
+
+### Points de passage — relevé du 14/12/2026
+
+Un point de passage a été créé en jeu sur `Elderland` à la demande, ce qui lève la
+lacune **L-02**. Le relevé **corrige l'hypothèse faite le 12/12**.
+
+**Le mécanisme n'est pas celui que j'avais supposé.** Il existe une instruction dédiée
+de Steam 'n' Rails, `railways:waypoint_destination`, là où j'avais conclu à un attribut
+de `create:destination`. L'écart **E-06** doit donc être corrigé.
+
+```
+Schedule
+  Cyclic = 1
+  Entries (5 éléments)
+    [0] Instruction  Id = "railways:waypoint_destination"
+                     Data/Text = "Passage du tunnel"
+                     ← aucune condition : pas de create:delay
+    [1] Instruction  Id = "create:destination"   Data/Text = "Earlington 2"
+        Conditions   create:delay  TimeUnit=1  Value=20
+    [2] Instruction  Id = "create:rename"        Data/Text = "Earlington"
+    [3] Instruction  Id = "create:destination"   Data/Text = "Elderland Roverside 1"
+        Conditions   create:delay  TimeUnit=1  Value=20
+    [4] Instruction  Id = "create:rename"        Data/Text = "Elderland"
+```
+
+**Trois faits établis** :
+
+1. **L'instruction est `railways:waypoint_destination`**, du mod Steam 'n' Rails. Sa
+   forme est identique à `create:destination` — `Data` ne portant qu'un `Text` — seul
+   l'`Id` change. La lecture est donc simple : c'est l'`Id` de l'instruction qui
+   distingue un point de passage d'un arrêt.
+2. **Aucune condition `create:delay`** n'accompagne l'instruction, ce qui est cohérent :
+   un point de passage est traversé sans arrêt, donc sans temps d'arrêt. Mais c'est une
+   **conséquence**, pas le critère : le critère est l'`Id`.
+3. **Dans le graphe, c'est une gare ordinaire.** Le point de passage figure sous
+   `RailGraphs[].Points["create:station"]`, avec exactement les **mêmes 8 champs**
+   qu'une gare normale (`Assembling`, `BlockEntityDimension`, `BlockEntityPos`, `Edge`,
+   `Id`, `Name`, `Ports`, `Position`). Aucun attribut ne le distingue, et
+   `railways:waypoint_destination` **n'apparaît nulle part ailleurs que dans
+   l'horaire** — vérifié sur tout le fichier.
+
+**Ce que cela confirme malgré la correction** : l'attribut porte bien sur le couple
+(ligne, station) et non sur la station. Une même station peut être un arrêt pour une
+ligne et un point de passage pour une autre, puisque rien dans le graphe ne la marque —
+c'est l'horaire qui décide, comme le plan le dit au lot 4. La conclusion du modèle de
+données reste donc valable ; seul le moyen de lecture change.
+
+**Conséquence pour le lot 2** : `is_waypoint` se lit sur l'`Id` de l'instruction
+d'horaire, pas sur l'absence de `delay` ni sur un champ de `Data`. Et **Steam 'n' Rails
+devient nécessaire** pour qu'un point de passage existe : sur une map sans ce mod, il
+n'y en a pas, ce qui est un cas normal et non une lacune de lecture.
+
+#### Observation annexe : `BlockEntityPos` nul sur Elderland
+
+Sur `Elderland`, **seul le point de passage porte un `BlockEntityPos` renseigné**
+(`[60 73 194]`) ; les 8 autres gares ont `[0 0 0]`. Sur `Midway`, les **113 gares ont
+toutes** une position renseignée.
+
+Je constate le fait sans pouvoir l'expliquer depuis le seul fichier. L'hypothèse la
+plus plausible est que la position n'est écrite que lorsque le bloc de gare a été
+chargé depuis le dernier démarrage, le point de passage étant le seul objet
+nouvellement placé. **À confirmer au lot 1** : la lecture ciblée de `region/` repose
+sur `BlockEntityPos`, et un repli est donc nécessaire quand il vaut `[0 0 0]` — le
+champ `Edge` donne alors la position sur la voie, à défaut du bloc.
+
+Certaines destinations sont des noms **sans numéro de quai** (`Hermes`, `Beaumarché`)
+à côté de quais précis (`Hermes - Platform DB`). Ce sont vraisemblablement des
+groupes de gares, utilisables comme destination. À confirmer au lot 1.
+
+---
+
+## 6. Temps mesurés par Navigator
+
+`createrailwaysnavigator_train_data.nbt → Trains[]` contient, par train suivi, des
+**temps réellement observés en jeu** :
+
+| Champ | Signification |
+| --- | --- |
+| `Stops[n].Station` | nom du quai |
+| `Stops[n].Dwell` | temps d'arrêt mesuré (ticks) |
+| `Stops[n].Leg.Reference` | temps de parcours jusqu'à l'arrêt (ticks), avec `History` |
+| `Stops[n].Scheduled` | arrivée, départ, départ minimum |
+| `Stops[n].Visits` | nombre de passages |
+| `TotalDuration` | durée du tour complet |
+| `ServiceState` | `IN_SERVICE`, etc. |
+| `DelayOffset` | retard courant |
+
+Sur Elderland : `TotalDuration = 2950` ticks (≈ 2 min 27), `Dwell = 402` ticks
+(≈ 20 s), `Leg.Reference` de 1076 et 1069 ticks.
+
+**Portée** : le plan prévoit au lot 2 des temps de parcours « estimés à partir de la
+longueur des voies et de la vitesse des trains », et au lot 6 un optimiseur fondé sur
+des durées calculées. Or Navigator **mesure** déjà ces temps, accélérations, arrêts
+aux signaux et ralentissements compris. Des valeurs observées sont plus fiables
+qu'une estimation géométrique. À arbitrer au lot 2 : mesure quand elle existe,
+estimation en repli.
+
+Les clés de `Stops` ne sont pas contiguës (`0`, `2`) : ce sont les index dans
+l'horaire Create, pas un rang d'arrêt.
+
+---
+
+## 7. Trains et wagons
+
+`create_tracks.dat → Trains[]` (38 sur Midway) :
+
+| Champ | Usage |
+| --- | --- |
+| `Id`, `Graph`, `Owner` | UUID du train, du graphe, du propriétaire |
+| `Name` | nom du train |
+| `Carriages` | liste des wagons |
+| `CarriageSpacing` | espacement entre wagons |
+| `Speed`, `TargetSpeed`, `Throttle` | vitesse courante, visée, régime |
+| `Backwards`, `DoubleEnded` | sens, train réversible |
+| `Fuel`, `IsHandcar` | énergie, draisine |
+| `Runtime` | horaire et état (voir §5) |
+| `SignalBlocks`, `ReservedSignalBlocks` | cantons occupés et réservés |
+| `IconType`, `MapColorIndex` | présentation |
+
+Par wagon (`Carriages[]`) :
+
+- `FrontConductor` / `BackConductor` — présence d'un conducteur.
+- `ControllingConductors` — commandes de conduite, utile au rôle « locomotive » et
+  « voiture pilote » du lot 2.
+- `FirstBogey` / `SecondBogey` — `Type`, `BogeyData`, `Points`.
+- `Spacing`, `LeadingBufferDistance`, `TrailingBufferDistance` — longueurs.
+- `Passengers` — occupants.
+- `Entity/Contraption` — **la structure de blocs du wagon**.
+
+**Point d'attention** : places assises et stockage ne sont pas des champs directs.
+Ils sont dans `Entity/Contraption`, qu'il faudra parcourir bloc par bloc pour
+compter sièges Create, banquettes Interiors et conteneurs. C'est le travail le plus
+lourd du lot 2 sur le volet capacité.
+
+### Champs ajoutés par Electro Energetics
+
+Electro Energetics n'écrit pas seulement son propre fichier : il **ajoute des champs
+dans les trains de Create**.
+
+- Au niveau du train : `CEEAccumulators`, `CEEAccumulatorCharge`,
+  `CEECreativeSource`, `CEETrainSoundType`.
+- Au niveau du wagon : `CEEHasElectricMotor`, `CEEPantographs`.
+
+Ces champs sont présents **même sur Elderland**, où le fichier
+`electroenergetics_infrastructure.dat` n'existe pas (valeurs à zéro, listes vides).
+La détection « train électrique ou non » du lot 2 doit donc s'appuyer sur le
+**contenu** de ces champs, pas sur leur présence.
+
+---
+
+## 7 bis. Blocs du monde (`region/`)
+
+Inventaire complet des block entities de Midway (178 fichiers, 624 Mo), limité aux
+mods utiles :
+
+| Identifiant | Nombre | Usage |
+| --- | --- | --- |
+| `createrailwaysnavigator:advanced_display_block_entity` | 1 917 | afficheurs de quai |
+| `create:track` | 567 | tronçons de voie |
+| `create:track_signal` | 264 | signaux |
+| `numismatics:vendor` | 136 | **points de vente (lot 7)** |
+| `create:track_station` | 129 | blocs de gare |
+| `electroenergetics:bulb` | 58 | éclairage |
+| `railways:casing_collision` | 32 | Steam 'n' Rails |
+| `electroenergetics:electric_motor` | 31 | moteurs électriques |
+| `escalated:walkway` | 2 291 | **escalators / tapis roulants** |
+
+Deux résultats répondent à des questions ouvertes du plan :
+
+- **Escalators** : le mod est **`escalated`**, avec 2 291 blocs `escalated:walkway`.
+  Il n'est pas listé dans le `CLAUDE.md`. Pour d'autres usages, ce sont les **tapis
+  roulants de Create** (`create:belt`, 2 542 blocs) qui jouent ce rôle — l'inventaire
+  ne permet donc pas de distinguer un tapis de circulation des voyageurs d'un
+  convoyeur industriel. Les portiques restent à identifier.
+- **Points de vente Numismatics** : 136 blocs `numismatics:vendor`.
+
+> **Réserve sur le rattachement à une gare** : ni les escalators ni les points de
+> vente ne sont nécessairement liés à une station. Ils peuvent être posés n'importe
+> où dans le monde, dans une zone qui n'appartient à aucune gare. Une recherche par
+> proximité, telle que le plan la décrit (« une zone réglable autour de chaque
+> station »), produirait donc des faux positifs. La question de savoir si ces
+> équipements sont gérés, et comment les rattacher, est **renvoyée au lot dédié**
+> (lot 4 pour les équipements, lot 7 pour les points de vente).
+
+### Afficheurs de quai
+
+`createrailwaysnavigator:advanced_display_block_entity` porte :
+
+- `DisplayId` — le type d'affichage, par exemple `createrailwaysnavigator:platform/focus`.
+- `Filter` — le nom de la gare filtrée, par exemple `Patrick Park S`.
+- `Platform` — le libellé du quai (`C`, `South`, `Departure`).
+- `DisplaySettings` — dont **`ShowLineColor`**, `TrainNameWidth`, `TimeDisplay`.
+- `XSize`, `YSize`, `Material`, `IsController`.
+
+`ShowLineColor` prouve que Navigator connaît une couleur de ligne, mais le bloc ne la
+stocke pas : il la résout à l'affichage. **Aucun afficheur ne porte de nom de ligne.**
+
+### Électrification
+
+`electroenergetics_infrastructure.dat` (Midway) contient 4 140 `Devices` et 4 611
+`Nodes`, chacun avec `ID` et `Pos`. **`Catenary` est vide** : l'électrification de
+cette map passe par connecteurs et 3e rail, pas par caténaire. Les nœuds portent
+`ConnectedNodes`, ce qui en fait un graphe exploitable pour délimiter les tronçons
+électrifiés (lot 4).
+
+---
+
+## 8. Détection des mods (F2)
+
+### 8.1 `level.dat` liste bien les mods
+
+`level.dat → fml/LoadingModList` donne 28 entrées avec `ModId` et `ModVersion`.
+
+### 8.2 Mais la liste ne suffit pas
+
+**Les deux maps déclarent exactement les mêmes 28 mods**, dont :
+
+| `ModId` | Version | Elderland | Midway |
+| --- | --- | --- | --- |
+| `create` | 6.0.10 | déclaré | déclaré |
+| `createrailwaysnavigator` | 1.21.1-beta-0.10.0-C6 | déclaré, **0 ligne** | déclaré, 10 lignes |
+| `railways` | 0.2.0-beta | déclaré | déclaré, voies `railways:*` |
+| `electroenergetics` | 1.21.1-1.0.0-74 | déclaré, **fichier absent** | déclaré, 127 Ko |
+| `numismatics` | 1.0.19 | déclaré | déclaré |
+| `interiors` | 0.6.1 | déclaré | déclaré |
+| `copycats` | 3.0.4 | déclaré | déclaré |
+| `aeronautics` | 1.1.3 | déclaré | déclaré |
+| `create_parallel_tracks` | 1.0-SNAPSHOT | déclaré | déclaré |
+
+Deux cas démontrent l'insuffisance de la liste seule :
+
+- **Electro Energetics** est déclaré sur Elderland, mais son fichier de données
+  n'existe pas. Activer l'électrification sur cette base donnerait des vues vides.
+- **Navigator** est déclaré sur Elderland, mais sans aucune ligne.
+
+La détection retenue est donc **présence + données utiles** (décision D-03) : un mod
+n'est « actif » que s'il est déclaré **et** qu'il contient des données exploitables.
+Trois états à distinguer : absent, déclaré sans données, actif.
+
+> `create_parallel_tracks` n'est pas au plan. Mod non documenté à ce stade, à
+> qualifier avant le lot 1.
+
+---
+
+## 9. Lacunes et questions ouvertes
+
+| # | Lacune | Portée |
+| --- | --- | --- |
+| L-01 | **Le nom affichable d'une ligne n'existe nulle part dans la sauvegarde** — ni dans `data/` (`TrainLines` vide), ni dans `region/`. Recherche menée : gares (`create:track_station`), groupes de gares (`StationTags`), afficheurs de quai (`Filter`, `Platform`, `DisplaySettings`) — tous dépourvus de référence de ligne. Seul l'UUID est disponible. **Conclusion : le nom et la couleur d'une ligne doivent être saisis par le joueur**, l'UUID servant de clé stable. | Lot 2 et lot 5. Tranché : saisie manuelle, rattachée à l'UUID. |
+| L-02 | **Levée le 14/12/2026.** Un point de passage a été créé en jeu sur `Elderland` : l'instruction est `railways:waypoint_destination` (Steam 'n' Rails), sans condition `create:delay`, et le point reste une `create:station` ordinaire dans le graphe. Mon hypothèse du 12/12 — une station déclarée dans l'horaire sans instruction dédiée — était **fausse** : elle était tirée d'une absence, aucune des deux maps n'en utilisant alors. Détail en §5. | **Résolue** |
+| L-03 | La **couleur d'une ligne** n'existe pas davantage dans la sauvegarde. `RailGraphs[].Color` est une couleur de graphe de voies, pas de ligne, et `ShowLineColor` des afficheurs n'est qu'un drapeau d'affichage. | Lot 5. Tranché avec L-01 : saisie manuelle. |
+| L-04 | `region/` **exploré** : gares, afficheurs, signaux, vendeurs et escalators inventoriés (§7 bis). Restent à relever la **mesure des quais**, les **équipements autour des gares** et le **relief** (altitude, souterrain / sol / viaduc), qui demandent de lire les blocs et non seulement les block entities. | Lots 4 et 5. |
+| L-05 | Correspondance **matériau de voie → écartement** à tabuler. | Lot 3 (règles d'écartement). |
+| L-06 | Les **vitesses réglables** (`Speed`, `TargetSpeed`, `Throttle`) sont relevées mais leur plage et leur unité ne sont pas établies. | Lot 6 (optimiseur). |
+| L-07 | Les destinations sans numéro de quai (`Hermes`, `Beaumarché`) correspondent très probablement aux `StationTags` (§3.2), qui portent exactement ces noms. À confirmer par recoupement systématique. | Lot 1 (résolution des destinations). |
+| L-08 | `create_parallel_tracks` : rôle inconnu, aucun block entity à son nom dans l'inventaire. | À qualifier avant le lot 1. |
+| L-09 | **`escalated`** (2 291 blocs `escalated:walkway`) fournit les escalators ; les **tapis roulants de Create** (`create:belt`) servent aux autres cas, sans être distinguables d'un convoyeur industriel. Le mod `escalated` n'est pas listé dans le `CLAUDE.md`. Les **portiques** restent non identifiés. | Lot 4. |
+| L-10 | **Escalators et points de vente ne sont pas forcément rattachés à une gare** : ils peuvent se trouver dans des zones sans station. La recherche par proximité prévue au plan produirait des faux positifs. Décider s'ils sont gérés, et selon quel critère de rattachement. | Lots 4 et 7, au démarrage de chacun. |
+
+---
+
+## 10. Conclusions pour les lots suivants
+
+1. **L'outil peut fonctionner sans Navigator.** Les horaires Create portent la
+   desserte ordonnée, les temps d'arrêt et la nature cyclique du parcours. Une ligne
+   est déductible d'un horaire cyclique. D'où la **source de lignes à trois origines**
+   (Navigator / horaires Create / saisie manuelle), chaque ligne du modèle portant son
+   origine. Navigator devient un enrichissement, pas un prérequis.
+2. **Le rattachement train → ligne se lit dans les horaires**, via `travel_section`,
+   et non dans un fichier Navigator. `TrainLines` vide n'empêche rien.
+3. **Les horaires sont la source de vérité** pour la liste des lignes ; le journal des
+   départs est un historique contenant des lignes supprimées.
+4. **Navigator fournit des temps mesurés**, préférables aux estimations géométriques
+   aux lots 2 et 6.
+5. **La détection des mods exige présence + données utiles** : les deux maps déclarent
+   les mêmes 28 mods pour des contenus très différents.
+6. **Les capacités passagers et fret exigent de parcourir les contraptions** de chaque
+   wagon, bloc par bloc. C'est le point le plus coûteux du lot 2.
+7. **Une ligne = un UUID, deux sens dans un horaire cyclique** est le modèle cible,
+   confirmé par la ligne D refondue. Pas de rapprochement automatique de sens à
+   implémenter.
+8. **Un point de passage est un attribut de l'arrêt dans l'horaire**, pas un type de
+   station ni une instruction dédiée. Le modèle le rattache au couple
+   (ligne, station). Aucune des deux maps n'en contient encore : la forme des données
+   se relèvera sur la map de test, sans bloquer la spécification.
+9. **Le nom et la couleur d'une ligne n'existent pas dans la sauvegarde** (L-01, L-03).
+   La recherche a couvert `data/` et `region/` : gares, groupes de gares et afficheurs
+   de quai sont tous dépourvus de référence de ligne. Ils relèvent donc de la **saisie
+   manuelle**, rattachée à l'UUID de la ligne. Plus aucune lacune ne bloque le lot 2.
+10. **Les gares sont dans `create_tracks.dat`**, pas dans les blocs du monde : le bloc
+    `create:track_station` ne porte pas de nom, seulement un `Id` qui fait la jointure.
+11. **Les groupes de gares de Navigator sont exploitables** (`StationTags`) et
+    fournissent nom de gare et libellé de quai — la donnée attendue pour les
+    correspondances.
+12. **Deux questions ouvertes du plan sont résolues** : les escalators viennent du mod
+    **`escalated`** (les tapis roulants Create servant aux autres cas), et les points
+    de vente Numismatics sont 136 blocs `numismatics:vendor`. Mais **ces deux
+    équipements ne sont pas nécessairement rattachés à une gare** : leur prise en
+    charge et leur critère de rattachement sont renvoyés aux lots 4 et 7 (L-10).
