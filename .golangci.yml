@@ -1,0 +1,15 @@
+# Configuration du lint. Volontairement proche des réglages par défaut : les
+# linters retenus signalent des problèmes réels, pas des préférences de style.
+version: "2"
+
+linters:
+  enable:
+    - errcheck      # une erreur ignorée est un bug en puissance
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+
+formatters:
+  enable:
+    - gofmt

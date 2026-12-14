@@ -1,0 +1,111 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Règle absolue du projet : aucune compilation avec cgo, pour garder la
+# compilation croisée Windows et Linux simple.
+env:
+  CGO_ENABLED: "0"
+
+jobs:
+  test:
+    name: Tests et lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          check-latest: true
+
+      - name: Vérifier le formatage
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "Fichiers non formatés :"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: Lint
+        uses: golangci/golangci-lint-action@v6
+        with:
+          version: latest
+
+      - name: Tests
+        run: go test ./... -race
+
+      # Les modules annexes ont leur propre go.mod : go build ./... ne les voit
+      # pas. Sans cette étape, ils se dégraderaient sans que rien ne le signale.
+      - name: Construire les modules annexes
+        run: |
+          for m in tools/prune-region; do
+            echo "--- $m"
+            (cd "$m" && go build ./... && go vet ./...)
+          done
+
+      # Le binaire ne doit contenir aucun paquet cgo. Vérification explicite
+      # plutôt que confiance dans la variable d'environnement.
+      - name: Vérifier l'absence de cgo
+        run: |
+          if go list -deps ./cmd/metro-planner | grep -q '^runtime/cgo$'; then
+            echo "runtime/cgo est lié : la règle « pas de cgo » est enfreinte"
+            exit 1
+          fi
+          echo "aucun paquet cgo lié"
+
+  build:
+    name: Build Windows et Linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          check-latest: true
+
+      - name: Construire les deux exécutables
+        run: |
+          mkdir -p dist
+          GOOS=linux   GOARCH=amd64 go build -o dist/metro-planner       ./cmd/metro-planner
+          GOOS=windows GOARCH=amd64 go build -o dist/metro-planner.exe   ./cmd/metro-planner
+          ls -la dist/
+
+      # Point I-03, venu de F3 : un `go build` qui réussit ne prouve pas que le
+      # binaire fonctionne. Un paquet peut être silencieusement exclu par
+      # contrainte de build — c'est exactement ce qui est arrivé au prototype
+      # Wails, qui compilait pour Linux sans embarquer aucun pilote graphique.
+      # On exécute donc le binaire produit.
+      - name: Exécuter le binaire Linux
+        run: |
+          ./dist/metro-planner -version
+
+          ./dist/metro-planner -addr 127.0.0.1:8099 -no-browser &
+          pid=$!
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8099/ > /dev/null; then
+              break
+            fi
+            sleep 0.2
+          done
+
+          if ! curl -sf http://127.0.0.1:8099/ | grep -q "Create Metro Planner"; then
+            echo "le binaire ne sert pas sa page"
+            kill $pid
+            exit 1
+          fi
+          echo "le binaire démarre et sert sa page"
+          kill $pid
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: metro-planner
+          path: dist/
