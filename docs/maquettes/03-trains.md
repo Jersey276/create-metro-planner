@@ -85,9 +85,10 @@ mieux que de la cacher.
 
 ## Capacité : d'où elle vient
 
-Places et stockage exigent de parcourir la contraption de chaque wagon bloc par bloc
-(F1 §7). En mode technique, le détail du comptage est consultable, car c'est la donnée
-la plus susceptible d'être contestée :
+Les **places** sont pré-comptées par Create dans `Contraption/Seats` (F1 §7, corrigé le
+15/12/2026). Le **stockage** demande, lui, de parcourir la contraption de chaque wagon
+bloc par bloc. En mode technique, le détail du comptage est consultable, car c'est la
+donnée la plus susceptible d'être contestée :
 
 ```
 │  Capacité     48 places                                         │

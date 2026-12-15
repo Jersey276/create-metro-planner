@@ -59,7 +59,7 @@ l'identifiant non. Vérifié en §7.
 
 | Table | Contenu | Source F1 |
 | --- | --- | --- |
-| `extrait_rail_graph` | Graphes indépendants (21 sur Midway) | `RailGraphs` |
+| `extrait_rail_graph` | Graphes indépendants (22 sur Midway) | `RailGraphs` |
 | `extrait_station` | **Quais**, avec nom, UUID et position du bloc | `RailGraphs[].Points["create:station"]` |
 | `extrait_station_group` | Gares regroupant plusieurs quais | `StationTags` (Navigator) |
 | `extrait_track_point` | Aiguillages, heurtoirs, attelages, ancres | `Points[...]`, une table, le type distingue |
@@ -111,9 +111,12 @@ précautions tirées de l'exploration :
 - **`electric` et `pickup_type`** se déduisent du **contenu** des champs `CEE*`, jamais
   de leur présence : Electro Energetics les écrit dans les trains de Create même sur
   une map où il n'est pas utilisé (décision D-03).
-- **`seats` et `storage_slots`** ne sont pas des champs de la sauvegarde. Ils exigent de
-  parcourir `Entity/Contraption` bloc par bloc : c'est le travail le plus lourd du
-  lot 2, et le schéma se contente d'en accueillir le résultat.
+- **`seats`** se relève depuis la liste `Entity/Contraption/Seats`, que Create tient
+  déjà à jour : 3 217 places sur Midway, 98 sur Elderland. C'est une longueur de liste.
+  **`storage_slots`**, en revanche, demande de parcourir `Contraption/Blocks` pour
+  dénombrer les conteneurs. Le schéma se contente d'accueillir les deux résultats
+  (corrigé le 15/12/2026 : ce paragraphe annonçait un parcours bloc par bloc pour les
+  deux, « le travail le plus lourd du lot 2 », en ignorant la liste `Seats`).
 
 Le **rôle** d'un wagon est déduit dans `extrait_carriage.role` et corrigé dans
 `saisi_carriage_role`. La vue `vue_carriage` applique la priorité, pour qu'aucun

@@ -1,6 +1,6 @@
 package model
 
-// RailGraph is one independent track graph (21 on Midway).
+// RailGraph is one independent track graph (22 on Midway).
 type RailGraph struct {
 	UUID  string
 	Color int // couleur du graphe, pas celle d'une ligne (lacune L-03)
