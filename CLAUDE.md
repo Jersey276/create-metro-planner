@@ -25,8 +25,9 @@ Le plan complet est dans `docs/PLAN.md`. Lis-le avant toute tâche.
 
 ## Méthode de travail
 
-- Suivi : projet GitHub, une issue par lot, une sous-issue par fonctionnalité.
-- **Toute issue créée par Claude est d'abord un brouillon (draft item du projet GitHub)**, validé et converti manuellement par Tristan. Indiquer le lot parent dans le corps du brouillon ; le lien parent/sous-issue est fait après conversion.
+- Suivi : projet GitHub n° 4 « Metro planner », seul outil de suivi. Une issue par lot, une sous-issue par fonctionnalité.
+- **Toute issue créée par Claude est d'abord un brouillon (draft item du projet GitHub)**, validé et converti manuellement par Tristan. Le lien parent/sous-issue est fait après conversion, via le champ `Parent issue`.
+- Corps d'un brouillon : il décrit la fonctionnalité et rien d'autre. Pas de lot parent (le champ `Parent issue` le porte), pas de nom de branche (la convention ci-dessous suffit), pas d'auteur. Les décisions tranchées par Tristan restent mentionnées comme telles, datées, au titre de la traçabilité.
 - Branches : le lot 0 se fait sur `main`. Pour les lots suivants, une branche de lot (`lot/N-nom`) créée à la rédaction du lot, et une branche par fonctionnalité créée depuis la branche du lot (`feat/N-nom`).
 - PR fonctionnalité → lot : CI (tests + lint), case à cocher de recette manuelle dans la PR, revue de code (`/code-review`) et simplification (`/simplify`) avant fusion.
 - PR lot → main : CI avec tous les tests + build Windows et Linux.

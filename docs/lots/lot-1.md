@@ -1,0 +1,205 @@
+# Lot 1 : Fondations
+
+Statut : **en cours** · Démarré le 15/12/2026
+Branche : `lot/1-fondations`
+
+Ce lot lit la sauvegarde sans la modifier et construit le fichier projet sur lequel
+reposent tous les autres lots. Il se termine quand les deux maps s'importent et que
+le réimport ne perd aucune donnée saisie.
+
+C'est le premier lot qui livre du code exécutable : le lot 0 n'a produit que des
+documents, un squelette et l'extrait `testdata/`.
+
+---
+
+## 1. Spécifications
+
+### 1.1 Périmètre
+
+| Inclus | Exclu |
+| --- | --- |
+| Décodeur NBT en lecture seule (gzip, 13 types de tags) | Toute API d'écriture NBT — interdite par la règle de lecture seule |
+| Détection des mods à trois états | Activation effective des fonctions dépendantes (lots concernés) |
+| Création et application du schéma SQLite | Interface de consultation des données (lot 2 et suivants) |
+| Extraction du réseau de voies, des trains et de Navigator | Capacité des trains, rôles, compositions (lot 2) |
+| Lecture des blocs du monde (`region/`) | Mesure des quais, relief, électrification (lot 4) |
+| Synchronisation, conflits, rapport de changements | Résolution des conflits dans l'interface (lot 2) |
+| Export et réimport YAML des données saisies | Saisie elle-même des données (lots 2 et suivants) |
+
+**Livrable du plan** : « un import fonctionnel des deux maps, avec export JSON du
+modèle pour vérification ».
+
+### 1.2 Découpage en fonctionnalités
+
+Neuf fonctionnalités, pour les cinq tâches du plan (lecture des données, détection
+des mods, fichier projet, synchronisation, export). L'écart au découpage du plan est
+E-08, **validé le 15/12/2026** (§3).
+
+L'ordre est contraint par les dépendances techniques : **rien ne peut être lu avant
+le décodeur NBT** (F1), et **rien ne peut être écrit avant le fichier projet** (F3).
+
+| # | Fonctionnalité | Issue | Dépend de | État |
+| --- | --- | --- | --- | --- |
+| F1 | Décodeur NBT | [#4](https://github.com/Jersey276/create-metro-planner/issues/4) | — | **en recette** (15/12) |
+| F2 | Détection des mods | [#5](https://github.com/Jersey276/create-metro-planner/issues/5) | F1 | à faire |
+| F3 | Fichier projet SQLite | [#6](https://github.com/Jersey276/create-metro-planner/issues/6) | — | à faire |
+| F4a | Extraction du réseau de voies | [#7](https://github.com/Jersey276/create-metro-planner/issues/7) | F1, F3 | à faire |
+| F4b | Extraction des trains | [#8](https://github.com/Jersey276/create-metro-planner/issues/8) | F1, F3 · F4a pour l'intégration | à faire |
+| F5 | Extraction Navigator | [#9](https://github.com/Jersey276/create-metro-planner/issues/9) | F1, F3 · F4b pour les temps mesurés | à faire |
+| F6 | Lecture des blocs du monde | [#10](https://github.com/Jersey276/create-metro-planner/issues/10) | F1, F3 | à faire |
+| F7 | Synchronisation et conflits | [#11](https://github.com/Jersey276/create-metro-planner/issues/11) | F3 · un extracteur pour la recette | à faire |
+| F8 | Export et réimport YAML | [#12](https://github.com/Jersey276/create-metro-planner/issues/12) | F3 | à faire |
+
+#### Ce qui peut avancer en parallèle
+
+Le lot se lit en **trois vagues**. À l'intérieur d'une vague, les fonctionnalités sont
+indépendantes : elles ne partagent ni fichier source, ni table de sortie.
+
+| Vague | En parallèle | Condition d'entrée |
+| --- | --- | --- |
+| 1 | **F1** · **F3** · **F8** | aucune (F8 : F3 seule) |
+| 2 | **F2** · **F4a** · **F4b** · **F5** (groupes de gares) · **F6** | F1 et F3 livrées |
+| 3 | **F5** (temps mesurés) · **F7** | F4a et F4b livrées |
+
+**F4b et F4a ne sont pas strictement séquentielles.** `extrait_train.graph_uuid`
+référence `extrait_rail_graph`, mais la colonne est *nullable* avec
+`ON DELETE SET NULL` : le code de F4b s'écrit et se teste sans F4a, seule l'insertion
+d'un train rattaché à un graphe demande que les graphes existent. F4b peut donc démarrer
+dès la vague 2 si on accepte de finir son test d'intégration après F4a.
+
+**F7 n'a aucune dépendance de schéma** envers les extracteurs : les tables `sync_*` ne
+référencent que des tables `sync_*`, conformément à l'invariant. Sa dépendance est
+fonctionnelle — il lui faut des données extraites à comparer pour jouer R-12 bis.
+
+**F5 se scinde en deux temps.** Les groupes de gares n'ont qu'une dépendance faible —
+`extrait_station_group_member.station_uuid` est nullable, et le schéma prévoit
+explicitement qu'aucune gare ne corresponde, auquel cas `station_name` suffit. En
+revanche `extrait_measured_time.train_uuid` est **`NOT NULL`** et référence
+`extrait_train` : les temps mesurés attendent F4b.
+
+**F8 ne dépend que de F3** : l'export porte sur les tables `saisi_*`, qu'aucun
+extracteur ne remplit. C'est la fonctionnalité la plus détachable du lot — elle peut
+même précéder tout extracteur.
+
+L'essentiel d'abord, comme le demande le `CLAUDE.md` : F1, F3 puis F4a forment le
+chemin critique — sans eux, aucune donnée n'entre dans le fichier projet. F6 (blocs
+du monde) est la plus lourde et la moins urgente : les données qu'elle apporte ne sont
+exploitées qu'au lot 4.
+
+### 1.3 Choix techniques du lot
+
+- **Première dépendance externe du module** : `modernc.org/sqlite`, ajoutée en F3.
+  Après cet ajout, vérifier que l'étape CI « absence de cgo » passe toujours — elle
+  teste `go list -deps ./cmd/metro-planner | grep -q '^runtime/cgo$'`.
+- **Lecture NBT écrite à la main**, confirmée au lot 0 : gzip et les 13 types de tags
+  standard suffisent sur les deux maps, aucun format propriétaire rencontré. Une
+  dépendance externe sur un format Minecraft versionné reste un risque inutile.
+- **Aucune API d'écriture** dans `internal/nbt` ni dans les extracteurs. La règle de
+  lecture seule n'est pas qu'une intention : R-07 la vérifie par horodatage.
+- Les règles de dépendance entre modules (`internal/arch`, recette R-14 du lot 0)
+  restent en vigueur et sont vérifiées en CI à chaque PR.
+- Go 1.26 et `CGO_ENABLED=0`, inchangés depuis le lot 0.
+
+---
+
+## 2. Décisions
+
+Les décisions du lot 0 qui engagent ce lot sont **D-03** (trois états de détection des
+mods), **D-04** (export YAML) et **D-05** (les horaires Create sont la source de
+vérité des lignes). Elles ne sont pas redonnées ici ; voir
+[`lot-0.md`](lot-0.md) §2.
+
+| # | Date | Décision | Justification |
+| --- | --- | --- | --- |
+| D-06 | 15/12/2026 | L'ancienne fonctionnalité « extraction des données Create » est **scindée en F4a (réseau de voies) et F4b (trains)**. | Elle remplissait 9 tables et 70 colonnes d'un coup, soit plus du double de toute autre fonctionnalité du lot. Les deux moitiés n'ont ni les mêmes sources NBT, ni les mêmes pièges : `BlockEntityPos` nul pour les gares, champs `CEE*` trompeurs pour les trains. La scission rend chaque PR relisable et chaque recette ciblée. |
+
+> Les décisions prises en cours de lot s'ajoutent ici, datées et justifiées.
+
+---
+
+## 3. Écarts avec le plan initial
+
+> Tout écart doit être validé par Tristan avant d'être appliqué.
+
+| # | Écart | Statut |
+| --- | --- | --- |
+| E-08 | Le plan décrit le lot 1 en cinq tâches (lecture des données, détection des mods, fichier projet, synchronisation, export). Le découpage retenu en compte **neuf**, en séparant les quatre sources de lecture — voies, trains, Navigator, blocs du monde — qui n'ont ni les mêmes fichiers d'entrée, ni les mêmes tables de sortie, ni les mêmes volumes (1,45 Mo de NBT contre 624 Mo de `region/`). **Conséquence** : neuf PR au lieu de cinq, chacune avec sa recette. Aucune tâche du plan n'est retirée ni ajoutée : c'est une subdivision, pas un élargissement. | **Validé** le 15/12/2026 |
+
+> Le lot 0 avait connu l'écart inverse : E-03 proposait de passer de six à huit
+> fonctionnalités et a été **refusé**, découpage maintenu au plan. La différence tient
+> à la nature de la subdivision : E-03 sortait des sujets transverses (détection des
+> mods, CI) pour en faire des fonctionnalités à part, alors que E-08 découpe une tâche
+> unique — « lecture des données » — selon ses quatre sources réelles, telles que
+> l'exploration du lot 0 les a relevées.
+
+---
+
+## 4. Jeu de recette
+
+Les cas chiffrés s'exécutent sur l'extrait figé de `testdata/` (écart E-02 du lot 0),
+et non sur les maps en jeu, à l'exception de R-07 qui porte précisément sur les
+fichiers de la map.
+
+### 4.1 Recette du lot 1
+
+Les **neuf engagements** que le lot 0 a assignés au lot 1
+([`lot-0.md`](lot-0.md) §4.2) sont repris ici pour y être exécutés. S'y ajoutent R-08,
+déjà passé au lot 0 et redonné pour mémoire, et R-19, créé ici.
+
+| # | Cas de test | Attendu | Fonctionnalité | État |
+| --- | --- | --- | --- | --- |
+| R-03 | Lecture du `create_tracks.dat` d'`Elderland` | `RailGraphs`, `SignalBlocks`, `Trains`, `DimensionPalette` lus | F1, F4a | ✅ 15/12 — `TestReadElderlandTracks` : 2 graphes, 61 cantons, 3 trains, 9 gares |
+| R-04 | Lecture du `create_tracks.dat` de `Midway` (1,45 Mo) | Lecture complète sans erreur ni saturation mémoire | F1, F4a, F4b | ✅ 15/12 — `TestReadMidwayTracks` : 22 graphes, 3 334 cantons, 38 trains, 113 gares, en 0,45 s |
+| R-05 | Détection des mods sur `Elderland` | Electro Energetics : **déclaré sans données**. Navigator : **déclaré sans données** (0 ligne) | F2 | ⬜ |
+| R-06 | Détection des mods sur `Midway` | Electro Energetics : **actif**. Navigator : **actif** | F2 | ⬜ |
+| R-07 | Horodatage des fichiers des deux maps en jeu, avant et après exécution | **Identique** : aucune écriture dans la map | F4a, F4b, F5, F6 | ⬜ |
+| R-08 | Décodage d'un identifiant stable (`TAG_Int_Array` de 4 entiers) | UUID conforme à celui affiché en jeu | F1 | ✅ 14/12 — `TestUUIDFromInts`, déjà passé au lot 0 |
+| R-12 | Création d'un fichier projet vide depuis `schema.sql` | Base SQLite créée, schéma conforme | F3 | ⬜ |
+| R-12 bis | **Réimport complet après saisie** : vider et reconstruire les tables `extrait_*`, avec une gare renommée et une gare détruite | Toutes les données `saisi_*` intactes, le nom de ligne saisi toujours rattaché malgré le renommage, la donnée orpheline convertie en conflit `pending` | F7 | ⬜ |
+| R-12 quater | Export YAML des données saisies, puis réimport du fichier inchangé | Aucun changement détecté ; l'opération est tracée dans `sync_export` | F8 | ⬜ |
+| R-12 quinquies | Réimport d'un fichier YAML volontairement erroné | Rejet avec l'emplacement de l'erreur dans `sync_export_issue` ; aucune application partielle silencieuse | F8 | ⬜ |
+| R-19 | Import complet des deux maps, puis export JSON du modèle | Les deux maps s'importent ; le JSON produit permet de vérifier le contenu à l'œil | F4a, F4b, F5, F7 | ⬜ |
+
+R-19 est le **livrable du lot** tel que le plan le formule : « un import fonctionnel
+des deux maps, avec export JSON du modèle pour vérification ». Il n'existait pas dans
+les engagements du lot 0 et est créé ici.
+
+> **R-07 est la recette de la règle absolue de lecture seule.** Elle porte sur les
+> fichiers des maps en jeu, pas sur l'extrait, et se rejoue à chaque fin de lot. Son
+> équivalent sur l'extrait figé, R-07 bis, reste exécuté en CI à chaque PR.
+>
+> **R-12 ter** (réattribution d'identifiant de composition, retrouvée par signature)
+> apparaît dans le corps de F7 mais **relève du lot 3** : il suppose des compositions,
+> qui n'existent qu'à partir du lot 2. Il reste donc un engagement, pas un cas de ce
+> lot.
+
+### 4.2 Recette de non-régression
+
+Les cas du lot 0 qui restent exécutés en CI à chaque PR de ce lot : R-01 (build),
+R-02 (build croisé), R-07 bis et R-07 ter (intégrité et complétude de `testdata/`),
+R-14 et R-15 (règles de dépendance), R-13 (CI au vert).
+
+Une PR de ce lot qui casse l'un d'eux n'est pas fusionnable.
+
+### 4.3 Engagements renvoyés aux lots suivants
+
+Le lot 1 lit des données dont il ne fait pas encore usage. Ces renvois sont inscrits
+dans le schéma, en commentaire, pour qu'une colonne vide ne passe pas pour un oubli.
+
+| Renvoyé | Vers | Porté par |
+| --- | --- | --- |
+| `extrait_carriage.seats`, `.storage_slots`, `.role` ; `extrait_train.composition_id` ; table `extrait_composition` | Lot 2 | F4b |
+| `extrait_track_edge.electrified`, `.power_system` | Lot 4 | F4a |
+| `extrait_station.usable_length`, `.platform_length` (lacune L-04) | Lot 4 | F4a, F6 |
+| Écart de décompte des signaux : 264 blocs `create:track_signal` dans `region/` contre 227 points `create:signal` dans le graphe, sur `Midway` | Lot 4 | F6 |
+| Lacunes L-09 (escalators, portiques non identifiés) et L-10 (rattachement à une gare non garanti) | Lots 4 et 7 | F6 |
+| Déduction des lignes depuis les horaires Create (R-09, R-10), lecture du point de passage (R-11) | Lot 2 | F5 |
+
+---
+
+## 5. Points ouverts
+
+| | Point | À trancher |
+| --- | --- | --- |
+| P-01 | `BlockEntityPos` est nul (`[0 0 0]`) sur **huit gares d'`Elderland` sur neuf**, renseigné sur les 113 gares de `Midway`. Cause non établie — hypothèse : chunk non chargé à la sauvegarde. Un repli sur `Edge[]/Pos` est prévu en F4a. | Au cours de F4a : vérifier que le repli donne une position exploitable, et décider si l'écart mérite d'être signalé à l'utilisateur. |
+| P-02 | L'extrait figé ne contient `region/` que pour `Elderland`. F6 ne peut donc pas être recettée sur `Midway`, dont les 113 gares couvrent 32 régions. | Au démarrage de F6 : soit enrichir l'extrait avec `tools/prune-region`, soit assumer que F6 n'est validée que sur la map de test et le noter. |
