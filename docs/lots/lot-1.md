@@ -40,7 +40,7 @@ le décodeur NBT** (F1), et **rien ne peut être écrit avant le fichier projet*
 
 | # | Fonctionnalité | Issue | Dépend de | État |
 | --- | --- | --- | --- | --- |
-| F1 | Décodeur NBT | [#4](https://github.com/Jersey276/create-metro-planner/issues/4) | — | **en recette** (15/12) |
+| F1 | Décodeur NBT | [#4](https://github.com/Jersey276/create-metro-planner/issues/4) | — | **en revue** — [PR #20](https://github.com/Jersey276/create-metro-planner/pull/20) (15/12) |
 | F2 | Détection des mods | [#5](https://github.com/Jersey276/create-metro-planner/issues/5) | F1 | à faire |
 | F3 | Fichier projet SQLite | [#6](https://github.com/Jersey276/create-metro-planner/issues/6) | — | à faire |
 | F4a | Extraction du réseau de voies | [#7](https://github.com/Jersey276/create-metro-planner/issues/7) | F1, F3 | à faire |
@@ -94,6 +94,10 @@ exploitées qu'au lot 4.
 - **Lecture NBT écrite à la main**, confirmée au lot 0 : gzip et les 13 types de tags
   standard suffisent sur les deux maps, aucun format propriétaire rencontré. Une
   dépendance externe sur un format Minecraft versionné reste un risque inutile.
+  Contrepartie mesurée en F1 : la robustesse face aux fichiers corrompus ou forgés
+  est entièrement à notre charge, et la revue a trouvé deux trous que la justesse
+  sur des fichiers sains ne révélait pas (D-07). `internal/nbt` ne dépend que de la
+  bibliothèque standard, vérifié par `go list -deps`.
 - **Aucune API d'écriture** dans `internal/nbt` ni dans les extracteurs. La règle de
   lecture seule n'est pas qu'une intention : R-07 la vérifie par horodatage.
 - Les règles de dépendance entre modules (`internal/arch`, recette R-14 du lot 0)
@@ -112,6 +116,8 @@ vérité des lignes). Elles ne sont pas redonnées ici ; voir
 | # | Date | Décision | Justification |
 | --- | --- | --- | --- |
 | D-06 | 15/12/2026 | L'ancienne fonctionnalité « extraction des données Create » est **scindée en F4a (réseau de voies) et F4b (trains)**. | Elle remplissait 9 tables et 70 colonnes d'un coup, soit plus du double de toute autre fonctionnalité du lot. Les deux moitiés n'ont ni les mêmes sources NBT, ni les mêmes pièges : `BlockEntityPos` nul pour les gares, champs `CEE*` trompeurs pour les trains. La scission rend chaque PR relisable et chaque recette ciblée. |
+| D-07 | 15/12/2026 | **Une sauvegarde corrompue ou forgée fait échouer la lecture, jamais rendre un contenu partiel.** `Read` valide le flux jusqu'au bout (CRC gzip compris), refuse les octets après la racine, et borne les allocations en **octets** et non en nombre d'éléments. | La revue de code de F1 a montré que le décodeur acceptait les deux en silence : un CRC faussé rendait `err = nil` avec un contenu complet, et 12 octets d'entrée réservaient 1 Gio. Pour un outil de relevé, c'est le pire mode de défaillance : une map amputée aurait été présentée comme des données réellement absentes — exactement le « champ absent » trompeur que `ReadDatFile` existe pour écarter. Coût mesuré : nul (325 ms contre 329 ms sur Midway, les deux versions alternées dans la même session). Recette : R-20 et R-21. |
+| D-08 | 15/12/2026 | Les erreurs d'accès portent les sentinelles **`ErrFieldMissing`** et **`ErrWrongType`**, et tout accesseur doit en poser une. | Un extracteur traite l'absence comme normale (champ facultatif, nombreux dans les sauvegardes) et le mauvais type comme une anomalie à signaler. Sans sentinelle il ne peut les séparer qu'en cherchant une sous-chaîne dans le message, ce qui casse au premier remaniement de la phrase. La revue a trouvé trois accesseurs qui omettaient le marquage ; un test couvre désormais les dix dans les deux sens. |
 
 > Les décisions prises en cours de lot s'ajoutent ici, datées et justifiées.
 
@@ -144,12 +150,12 @@ fichiers de la map.
 
 Les **neuf engagements** que le lot 0 a assignés au lot 1
 ([`lot-0.md`](lot-0.md) §4.2) sont repris ici pour y être exécutés. S'y ajoutent R-08,
-déjà passé au lot 0 et redonné pour mémoire, et R-19, créé ici.
+déjà passé au lot 0 et redonné pour mémoire, puis R-19, R-20 et R-21, créés ici.
 
 | # | Cas de test | Attendu | Fonctionnalité | État |
 | --- | --- | --- | --- | --- |
 | R-03 | Lecture du `create_tracks.dat` d'`Elderland` | `RailGraphs`, `SignalBlocks`, `Trains`, `DimensionPalette` lus | F1, F4a | ✅ 15/12 — `TestReadElderlandTracks` : 2 graphes, 61 cantons, 3 trains, 9 gares |
-| R-04 | Lecture du `create_tracks.dat` de `Midway` (1,45 Mo) | Lecture complète sans erreur ni saturation mémoire | F1, F4a, F4b | ✅ 15/12 — `TestReadMidwayTracks` : 22 graphes, 3 334 cantons, 38 trains, 113 gares, en 0,45 s |
+| R-04 | Lecture du `create_tracks.dat` de `Midway` (1,45 Mo) | Lecture complète sans erreur ni saturation mémoire | F1, F4a, F4b | ✅ 15/12 — `TestReadMidwayTracks` : 22 graphes, 3 334 cantons, 38 trains, 113 gares, en 0,5 s |
 | R-05 | Détection des mods sur `Elderland` | Electro Energetics : **déclaré sans données**. Navigator : **déclaré sans données** (0 ligne) | F2 | ⬜ |
 | R-06 | Détection des mods sur `Midway` | Electro Energetics : **actif**. Navigator : **actif** | F2 | ⬜ |
 | R-07 | Horodatage des fichiers des deux maps en jeu, avant et après exécution | **Identique** : aucune écriture dans la map | F4a, F4b, F5, F6 | ⬜ |
@@ -159,10 +165,17 @@ déjà passé au lot 0 et redonné pour mémoire, et R-19, créé ici.
 | R-12 quater | Export YAML des données saisies, puis réimport du fichier inchangé | Aucun changement détecté ; l'opération est tracée dans `sync_export` | F8 | ⬜ |
 | R-12 quinquies | Réimport d'un fichier YAML volontairement erroné | Rejet avec l'emplacement de l'erreur dans `sync_export_issue` ; aucune application partielle silencieuse | F8 | ⬜ |
 | R-19 | Import complet des deux maps, puis export JSON du modèle | Les deux maps s'importent ; le JSON produit permet de vérifier le contenu à l'œil | F4a, F4b, F5, F7 | ⬜ |
+| R-20 | Lecture d'une sauvegarde corrompue : CRC gzip faussé, trailer ôté, corps tronqué, octets en trop après la racine | **Erreur dans les quatre cas.** Jamais de contenu partiel rendu en succès | F1 | ✅ 15/12 — `TestReadRejectsCorruptGzip`, `TestReadRejectsTrailingBytes` |
+| R-21 | Lecture d'un fichier annonçant une longueur de tableau forgée | Refus **avant** l'allocation ; la mémoire consommée reste négligeable | F1 | ✅ 15/12 — `TestForgedLengthAllocatesNothing` : < 1 Mio pour une entrée annonçant 1 Gio |
 
 R-19 est le **livrable du lot** tel que le plan le formule : « un import fonctionnel
 des deux maps, avec export JSON du modèle pour vérification ». Il n'existait pas dans
 les engagements du lot 0 et est créé ici.
+
+R-20 et R-21 sont nés de la revue de code de F1 (15/12), qui a montré que le
+décodeur acceptait l'un et l'autre en silence — voir la décision D-07. Ils sont
+créés ici parce qu'aucun engagement du lot 0 ne couvrait la robustesse du
+décodeur, seulement sa justesse sur des fichiers sains.
 
 > **R-07 est la recette de la règle absolue de lecture seule.** Elle porte sur les
 > fichiers des maps en jeu, pas sur l'extrait, et se rejoue à chaque fin de lot. Son
@@ -203,3 +216,5 @@ dans le schéma, en commentaire, pour qu'une colonne vide ne passe pas pour un o
 | --- | --- | --- |
 | P-01 | `BlockEntityPos` est nul (`[0 0 0]`) sur **huit gares d'`Elderland` sur neuf**, renseigné sur les 113 gares de `Midway`. Cause non établie — hypothèse : chunk non chargé à la sauvegarde. Un repli sur `Edge[]/Pos` est prévu en F4a. | Au cours de F4a : vérifier que le repli donne une position exploitable, et décider si l'écart mérite d'être signalé à l'utilisateur. |
 | P-02 | L'extrait figé ne contient `region/` que pour `Elderland`. F6 ne peut donc pas être recettée sur `Midway`, dont les 113 gares couvrent 32 régions. | Au démarrage de F6 : soit enrichir l'extrait avec `tools/prune-region`, soit assumer que F6 n'est validée que sur la map de test et le noter. |
+| P-03 | `Read` ne reconnaît que gzip, et la borne de 64 Mio par tableau (D-07) est calibrée sur le NBT des `data/` : le plus gros tableau de `Midway` fait 13 336 entrées, soit 53 Ko. | Au cours de F6 : ajouter zlib et le format brut d'Anvil **dans `Read`**, pas dans les appelants, et vérifier si la borne tient sur des chunks de `region/`. |
+| P-04 | La PR #20 est rédigée en anglais, titre et corps, à la demande de Tristan, alors que le `CLAUDE.md` pose « Échanges et documents en français ». | À trancher : étendre la règle pour distinguer la langue du dépôt (PR, commits, issues) de celle des échanges et des documents, ou traiter #20 comme une exception ponctuelle. |
