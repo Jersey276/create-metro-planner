@@ -13,14 +13,22 @@ import (
 
 // Limites de garde. Un fichier corrompu ou forgé annonce parfois une longueur
 // absurde ; sans borne, l'allocation qui suit épuise la mémoire avant la
-// moindre vérification. Ces plafonds sont très au-dessus du réel mesuré en F1
-// (le plus gros tableau de Midway fait 13 336 entrées, la plus longue liste
-// 3 334) tout en restant loin d'une allocation qui mettrait le processus à
-// genoux.
+// moindre vérification.
+//
+// La borne porte sur les octets alloués, non sur le nombre d'éléments : un
+// élément de liste pèse 16 octets (une interface) là où un TAG_Byte_Array en
+// pèse 1. Un plafond unique en éléments laissait donc 12 octets d'entrée
+// réserver 1 Gio — mesuré le 15/12/2026. Les 64 Mio ci-dessous restent très
+// au-dessus du réel de F1 : le plus gros tableau de Midway fait 13 336 entrées
+// (53 Ko) et la plus longue liste 3 334.
 const (
-	maxArrayLen  = 1 << 26 // 67 millions d'éléments
-	maxStringLen = 1 << 20 // 1 Mio
-	maxDepth     = 512     // imbrication : le réel ne dépasse pas 10
+	maxAllocBytes = 1 << 26 // 64 Mio par tableau ou liste
+	maxDepth      = 512     // imbrication : le réel ne dépasse pas 10
+
+	// Taille d'une interface vide sur les deux cibles du projet (amd64 et
+	// arm64) : deux mots de 8 octets. Une cible 32 bits la surestimerait, ce
+	// qui rend la garde plus stricte, jamais plus permissive.
+	elemBytesAny = 16
 )
 
 // ErrDepthExceeded is returned when nesting goes beyond maxDepth.
@@ -90,8 +98,9 @@ func Read(r io.Reader) (Compound, error) {
 		return nil, fmt.Errorf("lecture de l'en-tête : %w", err)
 	}
 
+	var zr *gzip.Reader
 	if len(magic) == 2 && magic[0] == 0x1f && magic[1] == 0x8b {
-		zr, err := gzip.NewReader(src)
+		zr, err = gzip.NewReader(src)
 		if err != nil {
 			return nil, fmt.Errorf("flux gzip invalide : %w", err)
 		}
@@ -101,7 +110,48 @@ func Read(r io.Reader) (Compound, error) {
 	}
 
 	d := &decoder{r: src}
-	return d.readRoot()
+	root, err := d.readRoot()
+	if err != nil {
+		return nil, err
+	}
+	if err := finish(src, zr); err != nil {
+		return nil, err
+	}
+	return root, nil
+}
+
+// finish checks that the root tag ended the stream, and validates the gzip
+// trailer when there is one.
+//
+// Le décodeur s'arrête au TAG_End de la racine, sans atteindre la fin du flux.
+// Or gzip ne compare son CRC qu'une fois arrivé à EOF : sans cette lecture, une
+// sauvegarde corrompue se décode en succès et ses voies manquantes passent pour
+// de vraies absences — précisément le « champ absent » trompeur que ReadDatFile
+// est là pour écarter. Mesuré le 15/12/2026 : deux octets de CRC retournés, ou
+// le trailer ôté, rendaient err = nil et un contenu complet.
+//
+// Les octets en trop sont refusés dans la foulée : sur les cinq fichiers des
+// deux maps, la racine finit exactement avec le flux. En lire après elle
+// signale un fichier concaténé ou tronqué en son milieu, pas une donnée à
+// ignorer.
+func finish(src *bufio.Reader, zr *gzip.Reader) error {
+	// Un octet suffit à savoir s'il reste quelque chose, et le demander amène
+	// gzip jusqu'à son trailer, ce que Close exige pour comparer le CRC.
+	extra, err := src.Peek(1)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return fmt.Errorf("fin du flux : %w", err)
+	}
+	if len(extra) > 0 {
+		return errors.New("octets en trop après la fin de la racine")
+	}
+
+	if zr == nil {
+		return nil
+	}
+	if err := zr.Close(); err != nil {
+		return fmt.Errorf("flux gzip corrompu : %w", err)
+	}
+	return nil
 }
 
 type decoder struct {
@@ -210,7 +260,7 @@ func (d *decoder) readPayload(t TagType, depth int) (any, error) {
 		return math.Float64frombits(v), err
 
 	case TagByteArray:
-		n, err := d.readLen("TAG_Byte_Array")
+		n, err := d.readLen("TAG_Byte_Array", 1)
 		if err != nil {
 			return nil, err
 		}
@@ -246,7 +296,7 @@ func (d *decoder) readList(depth int) (any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("type d'élément de la liste : %w", err)
 	}
-	n, err := d.readLen("TAG_List")
+	n, err := d.readLen("TAG_List", elemBytesAny)
 	if err != nil {
 		return nil, err
 	}
@@ -279,7 +329,13 @@ func (d *decoder) readList(depth int) (any, error) {
 // mais alloue deux fois plus (mesuré sur 13 336 entrées, la taille du plus gros
 // tableau de Midway) et perdrait l'index de l'élément fautif.
 func readArray[T int32 | int64](d *decoder, t TagType, read func() (T, error)) ([]T, error) {
-	n, err := d.readLen(t.String())
+	// Les deux seules instanciations sont int32 et int64, que t distingue déjà :
+	// la déduire ainsi évite d'importer unsafe pour une largeur connue d'avance.
+	elemSize := 4
+	if t == TagLongArray {
+		elemSize = 8
+	}
+	n, err := d.readLen(t.String(), elemSize)
 	if err != nil {
 		return nil, err
 	}
@@ -296,7 +352,9 @@ func readArray[T int32 | int64](d *decoder, t TagType, read func() (T, error)) (
 //
 // Le format autorise une longueur négative ; la refuser ici évite une
 // conversion en int qui donnerait une allocation géante ou une panique.
-func (d *decoder) readLen(what string) (int, error) {
+// elemSize est la taille en octets d'un élément du tableau à venir, qui borne
+// l'allocation réellement demandée plutôt qu'un simple décompte.
+func (d *decoder) readLen(what string, elemSize int) (int, error) {
 	u, err := d.readUint32()
 	if err != nil {
 		return 0, fmt.Errorf("longueur du %s : %w", what, err)
@@ -305,8 +363,9 @@ func (d *decoder) readLen(what string) (int, error) {
 	if n < 0 {
 		return 0, fmt.Errorf("longueur négative du %s : %d", what, n)
 	}
-	if int(n) > maxArrayLen {
-		return 0, fmt.Errorf("longueur du %s hors limite : %d > %d", what, n, maxArrayLen)
+	if int64(n)*int64(elemSize) > maxAllocBytes {
+		return 0, fmt.Errorf("%s hors limite : %d éléments de %d octets dépassent %d Mio",
+			what, n, elemSize, maxAllocBytes>>20)
 	}
 	return int(n), nil
 }
@@ -316,13 +375,14 @@ func (d *decoder) readLen(what string) (int, error) {
 // NBT emploie du « Modified UTF-8 », qui ne diffère de l'UTF-8 que sur le zéro
 // codé et les caractères hors plan de base. Aucun n'a été rencontré en F1 ; les
 // octets sont donc rendus tels quels plutôt que transcodés à tort.
+//
+// Aucune garde de longueur ici : le préfixe est un uint16, donc 64 Kio au plus,
+// que le format lui-même borne. Une garde explicite ne pourrait jamais se
+// déclencher.
 func (d *decoder) readString() (string, error) {
 	n, err := d.readUint16()
 	if err != nil {
 		return "", fmt.Errorf("longueur de la chaîne : %w", err)
-	}
-	if int(n) > maxStringLen {
-		return "", fmt.Errorf("chaîne hors limite : %d > %d", n, maxStringLen)
 	}
 	if n == 0 {
 		return "", nil

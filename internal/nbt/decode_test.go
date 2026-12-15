@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -159,28 +160,100 @@ func TestReadAllTagTypes(t *testing.T) {
 	}
 }
 
-func TestReadGzip(t *testing.T) {
-	var w builder
-	w.root("")
-	w.field(TagString, "x")
-	w.str("compressé")
-	w.tag(TagEnd)
-
+// gzipped compresses raw the way Minecraft writes its save files.
+func gzipped(t *testing.T, raw []byte) []byte {
+	t.Helper()
 	var gz bytes.Buffer
 	zw := gzip.NewWriter(&gz)
-	if _, err := zw.Write(w.bytes()); err != nil {
+	if _, err := zw.Write(raw); err != nil {
 		t.Fatalf("écriture gzip : %v", err)
 	}
 	if err := zw.Close(); err != nil {
 		t.Fatalf("fermeture gzip : %v", err)
 	}
+	return gz.Bytes()
+}
 
-	c, err := Read(bytes.NewReader(gz.Bytes()))
+// sampleRoot builds the smallest valid NBT: a root holding one string.
+func sampleRoot() []byte {
+	var w builder
+	w.root("")
+	w.field(TagString, "x")
+	w.str("compressé")
+	w.tag(TagEnd)
+	return w.bytes()
+}
+
+func TestReadGzip(t *testing.T) {
+	c, err := Read(bytes.NewReader(gzipped(t, sampleRoot())))
 	if err != nil {
 		t.Fatalf("Read sur flux gzip : %v", err)
 	}
 	if v := c["x"]; v != "compressé" {
 		t.Errorf("x = %#v, attendu \"compressé\"", v)
+	}
+}
+
+// Une sauvegarde dont le gzip est corrompu doit échouer, et non rendre un
+// contenu partiel : l'outil conclurait « voie absente » sur une map amputée.
+// C'est le pire mode de défaillance pour un outil de relevé.
+func TestReadRejectsCorruptGzip(t *testing.T) {
+	good := gzipped(t, sampleRoot())
+
+	// Le trailer gzip fait 8 octets : CRC32 puis taille décompressée.
+	corrupt := append([]byte(nil), good...)
+	corrupt[len(corrupt)-8] ^= 0xFF
+	corrupt[len(corrupt)-7] ^= 0xFF
+
+	cases := map[string][]byte{
+		"CRC faussé":      corrupt,
+		"trailer tronqué": good[:len(good)-8],
+		"trailer amputé":  good[:len(good)-3],
+		"corps tronqué":   good[:len(good)/2],
+	}
+	for name, in := range cases {
+		t.Run(name, func(t *testing.T) {
+			c, err := Read(bytes.NewReader(in))
+			if err == nil {
+				t.Fatalf("aucune erreur, contenu rendu = %#v", c)
+			}
+		})
+	}
+}
+
+// La garde doit courir avant le make, sinon elle ne protège de rien : une
+// longueur forgée réserverait la mémoire puis échouerait sur la lecture. Mesuré
+// le 15/12/2026, avant correction : 12 octets d'entrée allouaient 1 Gio.
+func TestForgedLengthAllocatesNothing(t *testing.T) {
+	var w builder
+	w.root("")
+	w.field(TagList, "x")
+	w.tag(TagCompound)
+	w.u32(1 << 26) // 67 millions d'interfaces, soit 1 Gio
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	if _, err := Read(bytes.NewReader(w.bytes())); err == nil {
+		t.Fatal("aucune erreur sur une longueur forgée")
+	}
+	runtime.ReadMemStats(&after)
+
+	// Une marge large : seul l'ordre de grandeur importe, et le ramasse-miettes
+	// peut s'activer entre les deux relevés.
+	const tolerance = 1 << 20 // 1 Mio
+	if grown := after.TotalAlloc - before.TotalAlloc; grown > tolerance {
+		t.Errorf("%d Kio alloués pour une entrée de %d octets, attendu presque rien",
+			grown>>10, len(w.bytes()))
+	}
+}
+
+// Des octets après le TAG_End de la racine signalent un fichier concaténé ou
+// mal écrit. Sur les cinq fichiers des deux maps, la racine finit exactement
+// avec le flux.
+func TestReadRejectsTrailingBytes(t *testing.T) {
+	in := append(sampleRoot(), 0x00, 0x42)
+	if c, err := Read(bytes.NewReader(in)); err == nil {
+		t.Fatalf("aucune erreur, contenu rendu = %#v", c)
 	}
 }
 
@@ -239,11 +312,27 @@ func TestReadRejectsMalformed(t *testing.T) {
 			want: "longueur négative",
 		},
 		{
+			// Un TAG_Int_Array pèse 4 octets par élément : la garde porte sur
+			// les octets, pas sur le décompte.
 			name: "longueur hors limite",
 			build: func(w *builder) {
 				w.root("")
 				w.field(TagIntArray, "x")
-				w.u32(uint32(maxArrayLen) + 1)
+				w.u32(uint32(maxAllocBytes/4) + 1)
+			},
+			want: "hors limite",
+		},
+		{
+			// Une liste réserve 16 octets par élément : la même longueur qui
+			// passe pour un tableau d'octets doit être refusée ici. C'est le
+			// cas que la borne unique en éléments laissait passer, avec 12
+			// octets d'entrée réservant 1 Gio.
+			name: "liste hors limite malgré un décompte modeste",
+			build: func(w *builder) {
+				w.root("")
+				w.field(TagList, "x")
+				w.tag(TagCompound)
+				w.u32(uint32(maxAllocBytes/16) + 1)
 			},
 			want: "hors limite",
 		},

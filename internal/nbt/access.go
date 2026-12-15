@@ -105,7 +105,7 @@ func GetInt(c Compound, path ...string) (int64, error) {
 	case int64:
 		return n, nil
 	default:
-		return 0, fmt.Errorf("nbt: %s est %s, attendu un entier",
+		return 0, fmt.Errorf("nbt: %w : %s est %s, attendu un entier", ErrWrongType,
 			strings.Join(path, "/"), goType(v))
 	}
 }
@@ -122,7 +122,7 @@ func GetFloat(c Compound, path ...string) (float64, error) {
 	case float64:
 		return n, nil
 	default:
-		return 0, fmt.Errorf("nbt: %s est %s, attendu un flottant",
+		return 0, fmt.Errorf("nbt: %w : %s est %s, attendu un flottant", ErrWrongType,
 			strings.Join(path, "/"), goType(v))
 	}
 }

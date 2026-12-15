@@ -242,6 +242,68 @@ func TestHas(t *testing.T) {
 	}
 }
 
+// Les sentinelles valent pour TOUS les accesseurs, y compris les trois qui ne
+// passent pas par getAs : un extracteur traite l'absence comme normale (champ
+// facultatif) et le mauvais type comme une anomalie. Si l'un d'eux omet le
+// wrap, l'appelant classe une donnée malformée parmi les absences bénignes.
+func TestEveryAccessorWrapsSentinels(t *testing.T) {
+	c := sample()
+
+	// Un champ existant, mais du mauvais type pour l'accesseur appelé.
+	wrongType := map[string]func() error{
+		"GetCompound": func() error { _, err := GetCompound(c, "nom"); return err },
+		"GetString":   func() error { _, err := GetString(c, "entier"); return err },
+		"GetList":     func() error { _, err := GetList(c, "nom"); return err },
+		"GetIntArray": func() error { _, err := GetIntArray(c, "nom"); return err },
+		"GetLongArr":  func() error { _, err := GetLongArray(c, "nom"); return err },
+		"GetByteArr":  func() error { _, err := GetByteArray(c, "nom"); return err },
+		"GetInt":      func() error { _, err := GetInt(c, "nom"); return err },
+		"GetFloat":    func() error { _, err := GetFloat(c, "nom"); return err },
+		"GetBool":     func() error { _, err := GetBool(c, "nom"); return err },
+		"GetUUID":     func() error { _, err := GetUUID(c, "nom"); return err },
+	}
+	for name, call := range wrongType {
+		err := call()
+		if err == nil {
+			t.Errorf("%s sur un champ du mauvais type : aucune erreur", name)
+			continue
+		}
+		if !errors.Is(err, ErrWrongType) {
+			t.Errorf("%s = %v, attendu ErrWrongType", name, err)
+		}
+		if errors.Is(err, ErrFieldMissing) {
+			t.Errorf("%s = %v, ne doit pas se présenter comme un champ absent", name, err)
+		}
+	}
+
+	// Le même ensemble, sur un champ qui n'existe pas.
+	missing := map[string]func() error{
+		"GetCompound": func() error { _, err := GetCompound(c, "absent"); return err },
+		"GetString":   func() error { _, err := GetString(c, "absent"); return err },
+		"GetList":     func() error { _, err := GetList(c, "absent"); return err },
+		"GetIntArray": func() error { _, err := GetIntArray(c, "absent"); return err },
+		"GetLongArr":  func() error { _, err := GetLongArray(c, "absent"); return err },
+		"GetByteArr":  func() error { _, err := GetByteArray(c, "absent"); return err },
+		"GetInt":      func() error { _, err := GetInt(c, "absent"); return err },
+		"GetFloat":    func() error { _, err := GetFloat(c, "absent"); return err },
+		"GetBool":     func() error { _, err := GetBool(c, "absent"); return err },
+		"GetUUID":     func() error { _, err := GetUUID(c, "absent"); return err },
+	}
+	for name, call := range missing {
+		err := call()
+		if err == nil {
+			t.Errorf("%s sur un champ absent : aucune erreur", name)
+			continue
+		}
+		if !errors.Is(err, ErrFieldMissing) {
+			t.Errorf("%s = %v, attendu ErrFieldMissing", name, err)
+		}
+		if errors.Is(err, ErrWrongType) {
+			t.Errorf("%s = %v, ne doit pas se présenter comme un type inattendu", name, err)
+		}
+	}
+}
+
 func TestTagTypeString(t *testing.T) {
 	cases := map[TagType]string{
 		TagEnd:       "TAG_End",
