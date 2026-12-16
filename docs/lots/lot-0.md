@@ -40,7 +40,7 @@ rester neutre vis-à-vis de l'interface.
 | F1 | Exploration des données des maps | — | [`docs/exploration-maps.md`](../exploration-maps.md) | **validé** (12/12, complété le 14/12) |
 | F2 | Architecture en modules | F1 | [`docs/architecture.md`](../architecture.md) | **validé** (14/12) |
 | F3 | Choix de la technologie d'interface | F1, F2 | [`docs/choix-interface.md`](../choix-interface.md) | **validé** (14/12) |
-| F4 | Modèle de données du fichier projet | F1, F2 | [`docs/modele-donnees.md`](../modele-donnees.md) + [`schema.sql`](../schema/schema.sql) | **validé** (14/12) |
+| F4 | Modèle de données du fichier projet | F1, F2 | [`docs/modele-donnees.md`](../modele-donnees.md) + [`schema.sql`](../../internal/store/schema.sql) | **validé** (14/12) |
 | F5 | Design de l'interface | F3, F4 | [`docs/maquettes/`](../maquettes/) | **validé** (14/12) |
 | F6 | Mise en place | — | squelette Go, `README`, CI, build, `testdata/` | **livrée** (14/12) |
 
@@ -224,7 +224,7 @@ réduit au seul module, zéro paquet cgo lié, et exécution contrôlée (page, 
 ### F4 — Modèle de données du fichier projet ✅
 
 **Livrables** : [`docs/modele-donnees.md`](../modele-donnees.md) et le schéma
-exécutable [`docs/schema/schema.sql`](../schema/schema.sql) — 14/12/2026.
+exécutable [`internal/store/schema.sql`](../../internal/store/schema.sql) — 14/12/2026.
 
 Définir le schéma SQLite, en séparant nettement les deux familles de données.
 

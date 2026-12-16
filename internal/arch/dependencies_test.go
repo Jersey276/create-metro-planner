@@ -6,6 +6,7 @@
 package arch
 
 import (
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -66,6 +67,32 @@ func TestAnalysisHasNoIO(t *testing.T) {
 	for _, dep := range deps(t, module+"/internal/analysis") {
 		if strings.Contains(dep, "/internal/store") || strings.Contains(dep, "/internal/reader") {
 			t.Errorf("analysis importe %s : ce module ne doit faire aucune entrée/sortie", dep)
+		}
+	}
+}
+
+// Aucun paquet du module ne lie cgo, sur aucune des deux cibles livrées.
+//
+// La règle du CLAUDE.md existe pour garder la compilation croisée simple : le
+// lot 0 a mesuré que Fyne ne compile sur aucune cible et que Wails échoue sur
+// Linux. Le piège est qu'une liaison C peut compiler puis paniquer à
+// l'exécution — mattn/go-sqlite3 le fait avec CGO_ENABLED=0.
+//
+// Le test porte sur tout le module, et non sur la seule commande : une
+// dépendance peut entrer par un paquet interne avant que la commande ne s'en
+// serve. C'est arrivé en F3 avec modernc.org/sqlite.
+func TestNoPackageLinksCgo(t *testing.T) {
+	for _, goos := range []string{"windows", "linux"} {
+		cmd := exec.Command("go", "list", "-deps", "./...")
+		cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS="+goos, "GOARCH=amd64")
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("go list -deps pour %s : %v", goos, err)
+		}
+		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			if line == "runtime/cgo" {
+				t.Errorf("%s : runtime/cgo est lié, la règle « pas de cgo » est enfreinte", goos)
+			}
 		}
 	}
 }

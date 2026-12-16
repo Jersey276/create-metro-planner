@@ -158,6 +158,26 @@ func TestGetWalksNestedPath(t *testing.T) {
 		t.Errorf("erreur = %q, attendu le chemin complet", err)
 	}
 
+	// Un segment INTERMÉDIAIRE absent reste un champ absent, et non un type
+	// inattendu. Sans garde dédiée, l'assertion de compound qui suit verrait un
+	// nil et parlerait de type : un extracteur traitant l'absence comme normale
+	// la prendrait alors pour une anomalie. C'est D-08 qui se joue ici, et le
+	// cas du dernier segment ci-dessus ne le couvre pas.
+	_, err = Get(c, "absent", "feuille")
+	if err == nil {
+		t.Fatal("segment intermédiaire absent : aucune erreur")
+	}
+	if !errors.Is(err, ErrFieldMissing) {
+		t.Errorf("erreur = %v, attendu ErrFieldMissing", err)
+	}
+	if errors.Is(err, ErrWrongType) {
+		t.Errorf("erreur = %v, ne doit pas se présenter comme un type inattendu", err)
+	}
+	// Le chemin s'arrête au segment fautif, sans mentionner la suite.
+	if !strings.Contains(err.Error(), "absent") || strings.Contains(err.Error(), "feuille") {
+		t.Errorf("erreur = %q, attendu le segment fautif seul", err)
+	}
+
 	if _, err := Get(c); err == nil {
 		t.Error("chemin vide : aucune erreur")
 	}
