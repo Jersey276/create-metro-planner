@@ -66,10 +66,21 @@ indépendantes : elles ne partagent ni fichier source, ni table de sortie.
 > F5 (groupes de gares) et F6 sont toutes attaquables, sans ordre imposé entre
 > elles. F8 l'est aussi, ne dépendant que de F3.
 >
-> Six fonctionnalités deviennent disponibles d'un coup, mais le `CLAUDE.md`
-> demande l'essentiel d'abord : **F4a est la suite logique**, puisqu'elle est
-> sur le chemin critique de R-19, le livrable du lot, et que F4b, F5 et F7 en
-> dépendent fonctionnellement.
+> Six fonctionnalités deviennent disponibles d'un coup. **F4a est prioritaire
+> sans être bloquante** : elle est sur le chemin critique de R-19, le livrable
+> du lot — sans voies ni gares, pas d'import à montrer — mais aucune clé
+> étrangère obligatoire ne part de ses tables vers celles des autres. C'est un
+> ordre de priorité, pas une dépendance.
+>
+> Relevé le 16/12 sur le schéma : des 27 clés étrangères, **cinq seulement sont
+> `NOT NULL`**, et quatre d'entre elles sont internes à une fonctionnalité
+> (`extrait_track_edge.graph_uuid` pour F4a, `extrait_carriage.train_uuid` pour
+> F4b, `group_uuid` et `line_uuid` pour F5). La seule contrainte réelle entre
+> fonctionnalités reste `extrait_measured_time.train_uuid`, qui fait attendre
+> F4b aux temps mesurés de F5.
+>
+> **F4a et F2 sont lancées en parallèle le 16/12** : F2 n'écrit que
+> `extrait_mod`, qu'aucune clé ne relie au reste du modèle.
 
 **F4b et F4a ne sont pas strictement séquentielles.** `extrait_train.graph_uuid`
 référence `extrait_rail_graph`, mais la colonne est *nullable* avec
