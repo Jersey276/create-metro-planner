@@ -42,7 +42,7 @@ le décodeur NBT** (F1), et **rien ne peut être écrit avant le fichier projet*
 | --- | --- | --- | --- | --- |
 | F1 | Décodeur NBT | [#4](https://github.com/Jersey276/create-metro-planner/issues/4) | — | ✅ **livrée** — [PR #20](https://github.com/Jersey276/create-metro-planner/pull/20) fusionnée le 16/12 |
 | F2 | Détection des mods | [#5](https://github.com/Jersey276/create-metro-planner/issues/5) | F1 | à faire |
-| F3 | Fichier projet SQLite | [#6](https://github.com/Jersey276/create-metro-planner/issues/6) | — | à faire |
+| F3 | Fichier projet SQLite | [#6](https://github.com/Jersey276/create-metro-planner/issues/6) | — | **en revue** (16/12) |
 | F4a | Extraction du réseau de voies | [#7](https://github.com/Jersey276/create-metro-planner/issues/7) | F1, F3 | à faire |
 | F4b | Extraction des trains | [#8](https://github.com/Jersey276/create-metro-planner/issues/8) | F1, F3 · F4a pour l'intégration | à faire |
 | F5 | Extraction Navigator | [#9](https://github.com/Jersey276/create-metro-planner/issues/9) | F1, F3 · F4b pour les temps mesurés | à faire |
@@ -61,8 +61,10 @@ indépendantes : elles ne partagent ni fichier source, ni table de sortie.
 | 2 | **F2** · **F4a** · **F4b** · **F5** (groupes de gares) · **F6** | F1 et F3 livrées |
 | 3 | **F5** (temps mesurés) · **F7** | F4a et F4b livrées |
 
-> **État au 16/12** : F1 est livrée, **F3 est donc la seule porte vers la vague 2**.
-> F8 reste ouverte en vague 1 et ne dépend elle aussi que de F3.
+> **État au 16/12** : F1 est livrée et **F3 est en revue**. À sa fusion, la
+> vague 2 s'ouvre en entier — F2, F4a, F4b, F5 (groupes de gares) et F6
+> deviennent toutes attaquables, en parallèle. F8 l'est déjà, ne dépendant que
+> de F3.
 
 **F4b et F4a ne sont pas strictement séquentielles.** `extrait_train.graph_uuid`
 référence `extrait_rail_graph`, mais la colonne est *nullable* avec
@@ -91,9 +93,14 @@ exploitées qu'au lot 4.
 
 ### 1.3 Choix techniques du lot
 
-- **Première dépendance externe du module** : `modernc.org/sqlite`, ajoutée en F3.
-  Après cet ajout, vérifier que l'étape CI « absence de cgo » passe toujours — elle
-  teste `go list -deps ./cmd/metro-planner | grep -q '^runtime/cgo$'`.
+- **Première dépendance externe du module** : `modernc.org/sqlite`, ajoutée en F3
+  (`v1.64.0`, avec huit dépendances indirectes). Vérifié le 16/12 : aucun paquet du
+  module ne lie `runtime/cgo`, **même avec `CGO_ENABLED=1`** — c'est bien du Go pur,
+  et non une liaison C désactivable. Les deux cibles compilent en croisé.
+  L'étape CI « absence de cgo » portait sur `./cmd/metro-planner` seul, que rien
+  n'oblige à importer `internal/store` : **elle aurait manqué cette dépendance**.
+  Elle porte désormais sur `./...`, et `TestNoPackageLinksCgo` la double
+  localement sur les deux cibles.
 - **Lecture NBT écrite à la main**, confirmée au lot 0 : gzip et les 13 types de tags
   standard suffisent sur les deux maps, aucun format propriétaire rencontré. Une
   dépendance externe sur un format Minecraft versionné reste un risque inutile.
@@ -121,6 +128,9 @@ vérité des lignes). Elles ne sont pas redonnées ici ; voir
 | D-06 | 15/12/2026 | L'ancienne fonctionnalité « extraction des données Create » est **scindée en F4a (réseau de voies) et F4b (trains)**. | Elle remplissait 9 tables et 70 colonnes d'un coup, soit plus du double de toute autre fonctionnalité du lot. Les deux moitiés n'ont ni les mêmes sources NBT, ni les mêmes pièges : `BlockEntityPos` nul pour les gares, champs `CEE*` trompeurs pour les trains. La scission rend chaque PR relisable et chaque recette ciblée. |
 | D-07 | 15/12/2026 | **Une sauvegarde corrompue ou forgée fait échouer la lecture, jamais rendre un contenu partiel.** `Read` valide le flux jusqu'au bout (CRC gzip compris), refuse les octets après la racine, et borne les allocations en **octets** et non en nombre d'éléments. | La revue de code de F1 a montré que le décodeur acceptait les deux en silence : un CRC faussé rendait `err = nil` avec un contenu complet, et 12 octets d'entrée réservaient 1 Gio. Pour un outil de relevé, c'est le pire mode de défaillance : une map amputée aurait été présentée comme des données réellement absentes — exactement le « champ absent » trompeur que `ReadDatFile` existe pour écarter. Coût mesuré : nul (325 ms contre 329 ms sur Midway, les deux versions alternées dans la même session). Recette : R-20 et R-21. |
 | D-08 | 15/12/2026 | Les erreurs d'accès portent les sentinelles **`ErrFieldMissing`** et **`ErrWrongType`**, et tout accesseur doit en poser une. | Un extracteur traite l'absence comme normale (champ facultatif, nombreux dans les sauvegardes) et le mauvais type comme une anomalie à signaler. Sans sentinelle il ne peut les séparer qu'en cherchant une sous-chaîne dans le message, ce qui casse au premier remaniement de la phrase. La revue a trouvé trois accesseurs qui omettaient le marquage ; un test couvre désormais les dix dans les deux sens. |
+| D-09 | 16/12/2026 | **`schema.sql` vit dans `internal/store/`**, embarqué dans l'exécutable, et non plus dans `docs/schema/`. | Une directive d'embarquement ne peut pas remonter hors du dossier de son paquet, et l'exécutable doit porter son schéma — même principe que les ressources de l'interface web (D-02). L'alternative d'une copie synchronisée par test a été écartée : deux fichiers à garder identiques sont deux occasions de diverger. Les cinq liens des documents et l'arborescence d'`architecture.md` suivent ; `git mv` conserve l'historique. |
+| D-10 | 16/12/2026 | **Le réglage `foreign_keys` passe par le DSN**, jamais par un `PRAGMA` exécuté après l'ouverture. | Mesuré : sans pragma dans le DSN, **trois connexions sur quatre ont `foreign_keys = 0`**. Un `PRAGMA` ne vaut que pour la connexion qui l'a reçu, or `database/sql` tient un pool. Les 27 clés étrangères du schéma ne protégeaient donc rien dès que deux requêtes étaient en vol — le cas de l'interface web locale (D-02). Le piège est silencieux : en usage séquentiel une seule connexion sert et tout paraît correct. Le pilote rejoue les pragmas du DSN sur chaque nouvelle connexion. Recette : R-22. |
+| D-11 | 16/12/2026 | **Le schéma s'applique en une transaction.** | Un schéma appliqué à moitié n'a aucun sens : soit le projet est utilisable, soit il n'existe pas. Accessoirement SQLite n'a plus qu'une écriture synchrone à faire au lieu de 48 — **213 ms contre 12,5 ms**, mesuré le 16/12/2026. Le mode WAL, testé aussi, fait moins bien (70 ms seul, 23 ms combiné) et change la forme du fichier projet sans contrepartie. |
 
 > Les décisions prises en cours de lot s'ajoutent ici, datées et justifiées.
 
@@ -153,7 +163,7 @@ fichiers de la map.
 
 Les **neuf engagements** que le lot 0 a assignés au lot 1
 ([`lot-0.md`](lot-0.md) §4.2) sont repris ici pour y être exécutés. S'y ajoutent R-08,
-déjà passé au lot 0 et redonné pour mémoire, puis R-19, R-20 et R-21, créés ici.
+déjà passé au lot 0 et redonné pour mémoire, puis R-19 à R-23, créés ici.
 
 | # | Cas de test | Attendu | Fonctionnalité | État |
 | --- | --- | --- | --- | --- |
@@ -163,13 +173,15 @@ déjà passé au lot 0 et redonné pour mémoire, puis R-19, R-20 et R-21, cré�
 | R-06 | Détection des mods sur `Midway` | Electro Energetics : **actif**. Navigator : **actif** | F2 | ⬜ |
 | R-07 | Horodatage des fichiers des deux maps en jeu, avant et après exécution | **Identique** : aucune écriture dans la map | F4a, F4b, F5, F6 | ⬜ |
 | R-08 | Décodage d'un identifiant stable (`TAG_Int_Array` de 4 entiers) | UUID conforme à celui affiché en jeu | F1 | ✅ 14/12 — `TestUUIDFromInts`, déjà passé au lot 0 |
-| R-12 | Création d'un fichier projet vide depuis `schema.sql` | Base SQLite créée, schéma conforme | F3 | ⬜ |
+| R-12 | Création d'un fichier projet vide depuis `schema.sql` | Base SQLite créée, schéma conforme | F3 | ✅ 16/12 — `TestCreateAppliesSchema` : 34 tables, 12 index, 2 vues, les trois familles présentes. Fichier vide : 316 Ko, créé en 12 ms |
 | R-12 bis | **Réimport complet après saisie** : vider et reconstruire les tables `extrait_*`, avec une gare renommée et une gare détruite | Toutes les données `saisi_*` intactes, le nom de ligne saisi toujours rattaché malgré le renommage, la donnée orpheline convertie en conflit `pending` | F7 | ⬜ |
 | R-12 quater | Export YAML des données saisies, puis réimport du fichier inchangé | Aucun changement détecté ; l'opération est tracée dans `sync_export` | F8 | ⬜ |
 | R-12 quinquies | Réimport d'un fichier YAML volontairement erroné | Rejet avec l'emplacement de l'erreur dans `sync_export_issue` ; aucune application partielle silencieuse | F8 | ⬜ |
 | R-19 | Import complet des deux maps, puis export JSON du modèle | Les deux maps s'importent ; le JSON produit permet de vérifier le contenu à l'œil | F4a, F4b, F5, F7 | ⬜ |
 | R-20 | Lecture d'une sauvegarde corrompue : CRC gzip faussé, trailer ôté, corps tronqué, octets en trop après la racine | **Erreur dans les quatre cas.** Jamais de contenu partiel rendu en succès | F1 | ✅ 15/12 — `TestReadRejectsCorruptGzip`, `TestReadRejectsTrailingBytes` |
 | R-21 | Lecture d'un fichier annonçant une longueur de tableau forgée | Refus **avant** l'allocation ; la mémoire consommée reste négligeable | F1 | ✅ 15/12 — `TestForgedLengthAllocatesNothing` : < 1 Mio pour une entrée annonçant 1 Gio |
+| R-22 | Clés étrangères sur **plusieurs connexions simultanées** du fichier projet | `foreign_keys = 1` sur chacune, et une insertion orpheline refusée | F3 | ✅ 16/12 — `TestForeignKeysOnEveryConnection`, `TestForeignKeyIsEnforced` : 4 connexions sur 4, contre 1 sur 4 sans le pragma du DSN |
+| R-23 | Invariant du modèle vérifié sur la base **appliquée**, non sur le texte du schéma | Aucune table `saisi_*` ne référence une table `extrait_*` | F3 | ✅ 16/12 — `TestNoForeignKeyFromSaisiToExtrait`, via `pragma_foreign_key_list` |
 
 R-19 est le **livrable du lot** tel que le plan le formule : « un import fonctionnel
 des deux maps, avec export JSON du modèle pour vérification ». Il n'existait pas dans
@@ -179,6 +191,14 @@ R-20 et R-21 sont nés de la revue de code de F1 (15/12), qui a montré que le
 décodeur acceptait l'un et l'autre en silence — voir la décision D-07. Ils sont
 créés ici parce qu'aucun engagement du lot 0 ne couvrait la robustesse du
 décodeur, seulement sa justesse sur des fichiers sains.
+
+R-22 et R-23 viennent de F3 (16/12), pour la même raison : le lot 0 avait
+vérifié les 29 contraintes du schéma, mais sur une base ouverte **une seule
+fois**. R-22 ancre le réglage du DSN (D-10), sans lequel les clés étrangères ne
+valent que pour la première connexion du pool. R-23 vérifie l'invariant du
+modèle sur la base réellement construite plutôt que sur le texte du schéma :
+c'est ce que SQLite a retenu qui protège les données saisies, pas ce que le
+fichier `.sql` déclare.
 
 > **R-07 est la recette de la règle absolue de lecture seule.** Elle porte sur les
 > fichiers des maps en jeu, pas sur l'extrait, et se rejoue à chaque fin de lot. Son
