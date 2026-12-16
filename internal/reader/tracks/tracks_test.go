@@ -1,0 +1,543 @@
+package tracks
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/Jersey276/create-metro-planner/internal/model"
+	"github.com/Jersey276/create-metro-planner/internal/nbt"
+)
+
+// saveDir returns the frozen extract of a map, or skips.
+func saveDir(t *testing.T, name string) string {
+	t.Helper()
+	dir := filepath.Join("..", "..", "..", "testdata", name)
+	if _, err := os.Stat(dir); os.IsNotExist(err) {
+		t.Skip("extrait testdata/ absent : voir testdata/README.md")
+	}
+	return dir
+}
+
+// R-03 : la petite map se lit entièrement. Les volumes sont ceux relevés le
+// 16/12/2026 ; les figer fait de ce test le garde-fou de toute régression
+// silencieuse de l'extraction — un extracteur qui perdrait un graphe ou une
+// catégorie de points le dirait ici.
+func TestReadElderland(t *testing.T) {
+	n, err := Read(saveDir(t, "elderland"))
+	if err != nil {
+		t.Fatalf("Read : %v", err)
+	}
+	assertCounts(t, n, counts{
+		dimensions: 1, graphs: 2, stations: 9, signals: 18, blocks: 61,
+		// 1 062 connexions, soit 531 tronçons après dédoublonnage.
+		edges: 531,
+	})
+}
+
+// R-04 : la grande map (1,45 Mo) se lit sans erreur ni saturation mémoire.
+func TestReadMidway(t *testing.T) {
+	n, err := Read(saveDir(t, "midway"))
+	if err != nil {
+		t.Fatalf("Read : %v", err)
+	}
+	assertCounts(t, n, counts{
+		dimensions: 1, graphs: 22, stations: 113, signals: 227, blocks: 3334,
+		// 12 346 connexions, soit 6 173 tronçons après dédoublonnage.
+		edges: 6173,
+	})
+}
+
+type counts struct{ dimensions, graphs, stations, edges, signals, blocks int }
+
+func assertCounts(t *testing.T, n *Network, want counts) {
+	t.Helper()
+	got := counts{
+		dimensions: len(n.Dimensions), graphs: len(n.Graphs), stations: len(n.Stations),
+		edges: len(n.Edges), signals: len(n.Signals), blocks: len(n.SignalBlocks),
+	}
+	if got != want {
+		t.Errorf("relevé = %+v, attendu %+v", got, want)
+	}
+}
+
+// Le dédoublonnage est ce qui sépare « nombre de connexions » de « métrage de
+// voie ». Un graphe Create est bidirectionnel : sans lui, le réseau serait
+// compté deux fois et toute planification fondée sur la longueur de voie serait
+// fausse d'un facteur deux.
+//
+// Le test ne compare pas à un nombre figé mais vérifie la propriété : aucun
+// couple d'extrémités n'apparaît deux fois, dans un sens ou dans l'autre.
+func TestEdgesAreNotCountedTwice(t *testing.T) {
+	for _, m := range []string{"elderland", "midway"} {
+		t.Run(m, func(t *testing.T) {
+			n, err := Read(saveDir(t, m))
+			if err != nil {
+				t.Fatalf("Read : %v", err)
+			}
+			seen := map[edgeKey]model.TrackEdge{}
+			for _, e := range n.Edges {
+				k := newEdgeKey(e.From, e.To)
+				if prev, dup := seen[k]; dup {
+					t.Fatalf("tronçon en double : %v→%v et %v→%v",
+						prev.From, prev.To, e.From, e.To)
+				}
+				seen[k] = e
+			}
+			if len(n.Edges) == 0 {
+				t.Fatal("aucun tronçon : le test ne vérifie rien")
+			}
+		})
+	}
+}
+
+// Le piège central de F4a : sur Elderland, huit gares sur neuf portent un
+// BlockEntityPos à [0 0 0] dans le fichier. Sans repli, huit gares sur neuf
+// seraient situées à l'origine du monde — et comme [0 0 0] est une position
+// valide, rien ne signalerait l'erreur.
+func TestStationPositionFallsBackToEdge(t *testing.T) {
+	n, err := Read(saveDir(t, "elderland"))
+	if err != nil {
+		t.Fatalf("Read : %v", err)
+	}
+	if len(n.Stations) == 0 {
+		t.Fatal("aucune gare : le test ne vérifie rien")
+	}
+	for _, s := range n.Stations {
+		if isOrigin(s.BlockPos) {
+			t.Errorf("gare %q située à l'origine : le repli sur Edge n'a pas joué", s.Name)
+		}
+	}
+}
+
+// Sur Midway toutes les gares ont leur BlockEntityPos : le repli ne doit alors
+// RIEN changer. Sans ce test, un repli trop zélé — qui préférerait toujours
+// l'Edge — passerait inaperçu, et les 113 gares seraient placées sur la voie au
+// lieu de leur bloc.
+func TestStationPositionPrefersBlockEntityPos(t *testing.T) {
+	dir := saveDir(t, "midway")
+	n, err := Read(dir)
+	if err != nil {
+		t.Fatalf("Read : %v", err)
+	}
+
+	root, err := nbt.ReadDatFile(filepath.Join(dir, "data", "create_tracks.dat"))
+	if err != nil {
+		t.Fatalf("lecture directe : %v", err)
+	}
+	raw := map[string]model.Position{}
+	for _, gv := range nbt.ListOrEmpty(root, keyGraphs) {
+		g, ok := gv.(nbt.Compound)
+		if !ok {
+			continue
+		}
+		for _, p := range pointsOfKind(g, pointStation) {
+			uuid, err := nbt.GetUUID(p, "Id")
+			if err != nil {
+				continue
+			}
+			if pos, ok := intArrayPos(p, "BlockEntityDimension", "BlockEntityPos"); ok {
+				raw[uuid] = pos
+			}
+		}
+	}
+
+	checked := 0
+	for _, s := range n.Stations {
+		want, ok := raw[s.UUID]
+		if !ok || isOrigin(want) {
+			continue
+		}
+		if s.BlockPos != want {
+			t.Errorf("gare %q : position = %v, attendu le BlockEntityPos %v", s.Name, s.BlockPos, want)
+		}
+		checked++
+	}
+	if checked != 113 {
+		t.Errorf("gares vérifiées = %d, attendu 113 : le test ne couvre pas ce qu'il prétend", checked)
+	}
+}
+
+// Le groupe de signal se lit dans SignalGroup, et non dans PassiveGroup comme
+// l'annonçait l'issue #7. Relevé du 16/12/2026 : sur Midway, SignalGroup est
+// présent sur 11 304 connexions et PassiveGroup sur 590, et les deux clés ne
+// coexistent JAMAIS. Lire la mauvaise clé perdrait 95 % des rattachements.
+func TestSignalGroupPrefersActiveGroup(t *testing.T) {
+	dir := saveDir(t, "midway")
+	root, err := nbt.ReadDatFile(filepath.Join(dir, "data", "create_tracks.dat"))
+	if err != nil {
+		t.Fatalf("lecture : %v", err)
+	}
+
+	var withActive, withPassive, withBoth int
+	for _, gv := range nbt.ListOrEmpty(root, keyGraphs) {
+		g, ok := gv.(nbt.Compound)
+		if !ok {
+			continue
+		}
+		for _, nv := range nbt.ListOrEmpty(g, "Nodes") {
+			node, ok := nv.(nbt.Compound)
+			if !ok {
+				continue
+			}
+			for _, cv := range nbt.ListOrEmpty(node, "Connections") {
+				conn, ok := cv.(nbt.Compound)
+				if !ok {
+					continue
+				}
+				s, err := nbt.GetCompound(conn, "EdgeData", "Signals")
+				if err != nil {
+					continue
+				}
+				a, p := nbt.Has(s, "SignalGroup"), nbt.Has(s, "PassiveGroup")
+				switch {
+				case a && p:
+					withBoth++
+				case a:
+					withActive++
+				case p:
+					withPassive++
+				}
+			}
+		}
+	}
+	if withBoth != 0 {
+		t.Errorf("%d connexions portent les deux clés : le repli devient ambigu", withBoth)
+	}
+	if withActive <= withPassive {
+		t.Errorf("SignalGroup=%d et PassiveGroup=%d : SignalGroup n'est plus la clé majoritaire",
+			withActive, withPassive)
+	}
+
+	n, err := Read(dir)
+	if err != nil {
+		t.Fatalf("Read : %v", err)
+	}
+	var withGroup int
+	for _, e := range n.Edges {
+		if e.SignalGroup != "" {
+			withGroup++
+		}
+	}
+	// Au moins les quatre cinquièmes des tronçons doivent être rattachés : lire
+	// PassiveGroup seul en rattacherait moins d'un vingtième.
+	if min := len(n.Edges) * 4 / 5; withGroup < min {
+		t.Errorf("tronçons avec groupe = %d sur %d, attendu au moins %d",
+			withGroup, len(n.Edges), min)
+	}
+}
+
+// Les tronçons sont lus avec leurs deux extrémités. Une connexion ne porte que
+// l'index du nœud visé : sans la résolution, chaque tronçon n'aurait qu'un bout
+// et sa longueur serait la distance à l'origine du monde.
+func TestEdgesHaveBothEnds(t *testing.T) {
+	n, err := Read(saveDir(t, "midway"))
+	if err != nil {
+		t.Fatalf("Read : %v", err)
+	}
+	for _, e := range n.Edges {
+		if e.From == e.To {
+			t.Errorf("tronçon de longueur nulle en %v : l'extrémité n'a pas été résolue", e.From)
+			break
+		}
+		if e.Length == 0 {
+			t.Errorf("tronçon %v→%v de longueur nulle", e.From, e.To)
+			break
+		}
+	}
+}
+
+// Les matériaux sont relevés : c'est d'eux que se déduit l'écartement (L-05), et
+// c'est aussi la seule trace de Steam 'n' Rails (F2).
+func TestEdgesCarryMaterial(t *testing.T) {
+	n, err := Read(saveDir(t, "midway"))
+	if err != nil {
+		t.Fatalf("Read : %v", err)
+	}
+	found := map[string]int{}
+	for _, e := range n.Edges {
+		found[e.Material]++
+	}
+	if found[""] != 0 {
+		t.Errorf("%d tronçons sans matériau", found[""])
+	}
+	for _, want := range []string{"create:andesite", "railways:monorail", "railways:tieless", "railways:blackstone_wide"} {
+		if found[want] == 0 {
+			t.Errorf("matériau %q absent du relevé, alors que la map en porte", want)
+		}
+	}
+}
+
+// Chaque gare, signal et canton est rattaché à son graphe, sauf les cantons qui
+// n'en déclarent pas. Un rattachement perdu rendrait la table inexploitable :
+// extrait_track_edge.graph_uuid est NOT NULL dans le schéma.
+func TestEveryEdgeBelongsToAGraph(t *testing.T) {
+	n, err := Read(saveDir(t, "midway"))
+	if err != nil {
+		t.Fatalf("Read : %v", err)
+	}
+	known := map[string]bool{}
+	for _, g := range n.Graphs {
+		known[g.UUID] = true
+	}
+	for _, e := range n.Edges {
+		if !known[e.GraphUUID] {
+			t.Fatalf("tronçon rattaché au graphe inconnu %q", e.GraphUUID)
+		}
+	}
+	for _, s := range n.Stations {
+		if !known[s.GraphUUID] {
+			t.Fatalf("gare %q rattachée au graphe inconnu %q", s.Name, s.GraphUUID)
+		}
+	}
+	for _, s := range n.Signals {
+		if !known[s.GraphUUID] {
+			t.Fatalf("signal rattaché au graphe inconnu %q", s.GraphUUID)
+		}
+	}
+}
+
+// Les identifiants sont uniques : ce sont les clés primaires du schéma. Vérifié
+// sur les maps le 16/12/2026 (0 doublon sur 113 gares, 227 signaux, 3 334
+// cantons), mais c'est au code de le garantir — un UUID mal décodé produirait
+// des collisions que seul un INSERT révélerait, trop tard.
+func TestIdentifiersAreUnique(t *testing.T) {
+	n, err := Read(saveDir(t, "midway"))
+	if err != nil {
+		t.Fatalf("Read : %v", err)
+	}
+	uniq := func(what string, ids []string) {
+		t.Helper()
+		seen := map[string]bool{}
+		for _, id := range ids {
+			if id == "" {
+				t.Errorf("%s : identifiant vide", what)
+				continue
+			}
+			if seen[id] {
+				t.Errorf("%s : identifiant en double %q", what, id)
+			}
+			seen[id] = true
+		}
+		if len(seen) == 0 {
+			t.Errorf("%s : aucun identifiant, le test ne vérifie rien", what)
+		}
+	}
+	var g, s, sg, b []string
+	for _, x := range n.Graphs {
+		g = append(g, x.UUID)
+	}
+	for _, x := range n.Stations {
+		s = append(s, x.UUID)
+	}
+	for _, x := range n.Signals {
+		sg = append(sg, x.UUID)
+	}
+	for _, x := range n.SignalBlocks {
+		b = append(b, x.UUID)
+	}
+	uniq("graphes", g)
+	uniq("gares", s)
+	uniq("signaux", sg)
+	uniq("cantons", b)
+}
+
+// La palette de dimensions est indispensable : les positions y réfèrent par
+// index. La lire dans l'ordre du fichier est ce qui rend l'index exact — un tri
+// ou un parcours de map la casserait silencieusement.
+func TestDimensionPaletteKeepsFileOrder(t *testing.T) {
+	n, err := Read(saveDir(t, "midway"))
+	if err != nil {
+		t.Fatalf("Read : %v", err)
+	}
+	if len(n.Dimensions) != 1 {
+		t.Fatalf("dimensions = %d, attendu 1", len(n.Dimensions))
+	}
+	if n.Dimensions[0].Idx != 0 || n.Dimensions[0].Name != "minecraft:overworld" {
+		t.Errorf("dimension = %+v, attendu {0 minecraft:overworld}", n.Dimensions[0])
+	}
+}
+
+// R-07 : la règle absolue du projet. Le test global de internal/reader prend
+// l'empreinte de la sauvegarde ; celui-ci la reprend autour de cet extracteur
+// précis, pour que l'écriture accidentelle soit imputée au bon endroit.
+func TestReadNeverModifiesTheSave(t *testing.T) {
+	dir := saveDir(t, "elderland")
+	before := fingerprint(t, dir)
+	if _, err := Read(dir); err != nil {
+		t.Fatalf("Read : %v", err)
+	}
+	after := fingerprint(t, dir)
+	if len(before) == 0 {
+		t.Fatal("aucun fichier empreinté : le test ne vérifie rien")
+	}
+	for path, sum := range before {
+		if after[path] != sum {
+			t.Errorf("FICHIER MODIFIÉ : %s", path)
+		}
+	}
+}
+
+// Une sauvegarde sans create_tracks.dat donne une erreur, pas un réseau vide :
+// un réseau vide se confondrait avec une map sans voies et l'outil conclurait à
+// un réseau inexistant plutôt qu'à un chemin erroné.
+func TestReadFailsWithoutFile(t *testing.T) {
+	if _, err := Read(t.TempDir()); err == nil {
+		t.Fatal("aucune erreur sur une sauvegarde sans create_tracks.dat")
+	}
+}
+
+// Les noms de gare sont relevés : sans eux, un quai n'est identifiable que par
+// son UUID, et tout l'outil — groupes de gares, lignes, tableaux — perd son
+// vocabulaire. Les deux maps portent des noms distincts, dont le nom par défaut
+// « Track Station » qu'un joueur n'a pas renommé.
+func TestStationsCarryNames(t *testing.T) {
+	for _, m := range []string{"elderland", "midway"} {
+		t.Run(m, func(t *testing.T) {
+			n, err := Read(saveDir(t, m))
+			if err != nil {
+				t.Fatalf("Read : %v", err)
+			}
+			if len(n.Stations) == 0 {
+				t.Fatal("aucune gare : le test ne vérifie rien")
+			}
+			distinct := map[string]bool{}
+			for _, s := range n.Stations {
+				if s.Name == "" {
+					t.Errorf("gare %s sans nom", s.UUID)
+				}
+				distinct[s.Name] = true
+			}
+			// Des noms tous identiques trahiraient un champ constant plutôt que
+			// lu — le cas que la mutation « nom perdu » produit.
+			if len(distinct) < 2 {
+				t.Errorf("noms distincts = %d, attendu plusieurs : le champ semble constant", len(distinct))
+			}
+		})
+	}
+}
+
+// Un graphe dont l'identifiant est illisible fait échouer la lecture, et ne
+// rattache pas tout le réseau à un graphe d'identifiant vide. Le schéma a
+// extrait_track_edge.graph_uuid en NOT NULL : un UUID vide y passerait et
+// produirait un graphe fantôme portant des milliers de tronçons.
+func TestReadFailsOnGraphWithoutID(t *testing.T) {
+	root := nbt.Compound{
+		keyGraphs: []any{
+			nbt.Compound{"Color": int32(1)}, // pas d'Id
+		},
+	}
+	if _, err := parse(root); err == nil {
+		t.Fatal("aucune erreur sur un graphe sans identifiant")
+	}
+}
+
+// Un fichier sans graphe se décode très bien : c'est l'état d'une map où aucune
+// voie n'a été posée. Ce n'est pas une erreur de lecture — la détection des mods
+// (F2) le signale déjà comme « déclaré » — mais le réseau doit être vide, pas
+// nul, pour que l'appelant puisse le parcourir sans précaution.
+func TestParseAcceptsEmptyNetwork(t *testing.T) {
+	n, err := parse(nbt.Compound{})
+	if err != nil {
+		t.Fatalf("parse : %v", err)
+	}
+	if n == nil {
+		t.Fatal("réseau nul")
+	}
+	if len(n.Graphs) != 0 || len(n.Edges) != 0 || len(n.Stations) != 0 {
+		t.Errorf("réseau non vide : %+v", n)
+	}
+}
+
+// Une entrée de graphe qui n'est pas un compound fait échouer la lecture plutôt
+// que d'être sautée : un fichier dont la structure diffère de ce que l'outil
+// attend doit se signaler, pas livrer un réseau amputé qui passerait pour
+// complet.
+func TestReadFailsOnMalformedGraph(t *testing.T) {
+	root := nbt.Compound{keyGraphs: []any{"pas un compound"}}
+	if _, err := parse(root); err == nil {
+		t.Fatal("aucune erreur sur une entrée de graphe mal formée")
+	}
+}
+
+// Trois champs que l'extraction relève et qu'aucun volume ne protège : le type
+// d'un signal, la couleur d'un graphe, le drapeau d'assemblage d'une gare. Un
+// champ constant passerait tous les tests de comptage ; seule la confrontation
+// à la valeur du fichier le détecte.
+func TestSignalsCarryTheirType(t *testing.T) {
+	n, err := Read(saveDir(t, "midway"))
+	if err != nil {
+		t.Fatalf("Read : %v", err)
+	}
+	kinds := map[string]int{}
+	for _, s := range n.Signals {
+		kinds[s.Kind]++
+	}
+	// Relevé du 16/12/2026 sur le sens 1 : 183 ENTRY_SIGNAL et 44 CROSS_SIGNAL.
+	// Les deux types doivent apparaître — un champ vidé ou figé n'en aurait
+	// qu'un seul.
+	for _, want := range []string{"ENTRY_SIGNAL", "CROSS_SIGNAL"} {
+		if kinds[want] == 0 {
+			t.Errorf("aucun signal de type %q, alors que la map en porte", want)
+		}
+	}
+	if kinds[""] != 0 {
+		t.Errorf("%d signaux sans type", kinds[""])
+	}
+}
+
+// La couleur d'un graphe est celle du graphe, pas celle d'une ligne (lacune
+// L-03) : elle sert à distinguer les graphes à l'œil dans l'interface. Perdue,
+// 22 graphes deviennent indiscernables.
+func TestGraphsCarryTheirColor(t *testing.T) {
+	n, err := Read(saveDir(t, "midway"))
+	if err != nil {
+		t.Fatalf("Read : %v", err)
+	}
+	distinct := map[int]bool{}
+	for _, g := range n.Graphs {
+		distinct[g.Color] = true
+	}
+	if len(distinct) < 2 {
+		t.Errorf("couleurs distinctes = %d sur %d graphes : le champ semble constant",
+			len(distinct), len(n.Graphs))
+	}
+}
+
+// Le drapeau d'assemblage dit qu'un train est en cours de montage à ce quai.
+// C'est un état transitoire du jeu, et le relever permet d'expliquer pourquoi un
+// quai paraît occupé sans train. Les deux maps l'ont à faux partout, d'où un cas
+// construit : sans lui, un champ figé à faux passerait inaperçu.
+func TestStationAssemblingFlagIsRead(t *testing.T) {
+	g := nbt.Compound{
+		"Id": []int32{1, 2, 3, 4},
+		"Points": nbt.Compound{
+			pointStation: []any{
+				nbt.Compound{
+					"Id":         []int32{5, 6, 7, 8},
+					"Name":       "en assemblage",
+					"Assembling": int8(1),
+				},
+				nbt.Compound{
+					"Id":         []int32{9, 10, 11, 12},
+					"Name":       "au repos",
+					"Assembling": int8(0),
+				},
+			},
+		},
+	}
+	stations := parseStations(g, "graphe")
+	if len(stations) != 2 {
+		t.Fatalf("gares = %d, attendu 2", len(stations))
+	}
+	byName := map[string]bool{}
+	for _, s := range stations {
+		byName[s.Name] = s.Assembling
+	}
+	if !byName["en assemblage"] {
+		t.Error("le drapeau d'assemblage n'a pas été relevé")
+	}
+	if byName["au repos"] {
+		t.Error("le drapeau d'assemblage a été relevé à tort")
+	}
+}
