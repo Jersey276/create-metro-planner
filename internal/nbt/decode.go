@@ -136,7 +136,10 @@ func Read(r io.Reader) (Compound, error) {
 // ignorer.
 func finish(src *bufio.Reader, zr *gzip.Reader) error {
 	// Un octet suffit à savoir s'il reste quelque chose, et le demander amène
-	// gzip jusqu'à son trailer, ce que Close exige pour comparer le CRC.
+	// gzip jusqu'à son trailer, donc à vérifier son CRC. C'est ce Peek qui
+	// détecte les corruptions, et il les rend ici sous « fin du flux » —
+	// vérifié par mutation le 16/12/2026 : les quatre cas de R-20 passent même
+	// si le Close ci-dessous n'est pas vérifié.
 	extra, err := src.Peek(1)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return fmt.Errorf("fin du flux : %w", err)
@@ -148,6 +151,10 @@ func finish(src *bufio.Reader, zr *gzip.Reader) error {
 	if zr == nil {
 		return nil
 	}
+	// Ceinture et bretelles : aucune corruption connue n'échappe au Peek
+	// ci-dessus, mais s'appuyer sur son effet de bord serait fragile — une
+	// version de compress/gzip pourrait différer sa vérification. Le Close
+	// explicite ne coûte rien et ne dépend d'aucun détail d'implémentation.
 	if err := zr.Close(); err != nil {
 		return fmt.Errorf("flux gzip corrompu : %w", err)
 	}

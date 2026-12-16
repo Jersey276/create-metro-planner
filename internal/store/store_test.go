@@ -179,16 +179,45 @@ func TestNoForeignKeyFromSaisiToExtrait(t *testing.T) {
 
 // Create ne doit pas écraser un projet : les données saisies n'ont pas de
 // source qui les régénère.
+//
+// Le test vérifie que la donnée SURVIT, et non qu'une erreur quelconque
+// survient. Sans ce soin, il passerait même sans garde-fou : le second Create
+// buterait alors sur « table already exists » venu de SQLite, une erreur qui
+// ressemble à un refus mais n'en est pas un — et qui ne dit rien de ce qu'il
+// advient du contenu.
 func TestCreateRefusesExistingFile(t *testing.T) {
 	path := newFile(t)
 	db, err := Create(path)
 	if err != nil {
 		t.Fatalf("Create : %v", err)
 	}
+	// Une donnée saisie, celle que rien ne régénère.
+	if _, err := db.SQL().Exec(
+		`INSERT INTO saisi_network (id, name) VALUES (1, 'Réseau de Tristan')`); err != nil {
+		t.Fatalf("insertion de la donnée témoin : %v", err)
+	}
 	_ = db.Close()
 
 	if _, err := Create(path); err == nil {
 		t.Fatal("second Create : aucune erreur, le projet aurait été écrasé")
+	} else if !strings.Contains(err.Error(), "existe déjà") {
+		t.Errorf("erreur = %v, attendu un refus explicite d'écraser", err)
+	}
+
+	// Ce qui compte vraiment : la donnée est toujours là.
+	again, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open après le refus : %v", err)
+	}
+	defer func() { _ = again.Close() }()
+
+	var name string
+	if err := again.SQL().QueryRow(
+		`SELECT name FROM saisi_network WHERE id = 1`).Scan(&name); err != nil {
+		t.Fatalf("la donnée saisie a disparu : %v", err)
+	}
+	if name != "Réseau de Tristan" {
+		t.Errorf("nom = %q, la donnée a été altérée", name)
 	}
 }
 
@@ -271,18 +300,16 @@ func TestSchemaFailureLeavesNoTable(t *testing.T) {
 	}
 	defer func() { _ = db.Close() }()
 
-	// Deux tables valides, puis une instruction fautive.
-	tx, err := db.sql.Begin()
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = tx.Exec(`CREATE TABLE a (x INTEGER);
-	                  CREATE TABLE b (y INTEGER);
-	                  CREATE TABLE c (;`)
+	// Deux tables valides, puis une instruction fautive : sans transaction,
+	// SQLite garderait les deux premières. C'est applySchema qui est éprouvé
+	// ici, et non une transaction que le test aurait ouverte lui-même — sinon
+	// le test passerait même si le code renonçait à la transaction.
+	err = db.applySchema(`CREATE TABLE a (x INTEGER);
+	                      CREATE TABLE b (y INTEGER);
+	                      CREATE TABLE c (;`)
 	if err == nil {
 		t.Fatal("aucune erreur sur un schéma invalide")
 	}
-	_ = tx.Rollback()
 
 	var n int
 	if err := db.sql.QueryRow(
@@ -291,7 +318,8 @@ func TestSchemaFailureLeavesNoTable(t *testing.T) {
 		t.Fatalf("décompte : %v", err)
 	}
 	if n != 0 {
-		t.Errorf("%d tables subsistent après l'annulation, attendu 0", n)
+		t.Errorf("%d tables subsistent après l'échec, attendu 0 : le schéma "+
+			"ne s'applique pas en une transaction", n)
 	}
 }
 
@@ -303,17 +331,14 @@ func TestOpenRejectsNonDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Le refus doit tomber à l'ouverture, et non à la première requête : c'est
+	// la raison d'être du Ping dans open. Sans lui, sql.Open réussirait — il ne
+	// contacte pas la base — et l'erreur surgirait bien plus loin, détachée de
+	// sa cause.
 	db, err := Open(path)
-	if err != nil {
-		return // refusé dès l'ouverture : le mieux
-	}
-	defer func() { _ = db.Close() }()
-
-	// Certains pilotes ne détectent le format qu'à la première lecture : il
-	// faut au moins que celle-ci échoue.
-	var n int
-	if err := db.SQL().QueryRow(`SELECT COUNT(*) FROM sqlite_master`).Scan(&n); err == nil {
-		t.Error("fichier non-SQLite accepté et interrogeable")
+	if err == nil {
+		_ = db.Close()
+		t.Fatal("fichier non-SQLite accepté à l'ouverture : le Ping manque")
 	}
 }
 
