@@ -118,11 +118,7 @@ func signalGroup(conn nbt.Compound) string {
 		return ""
 	}
 	for _, key := range []string{"SignalGroup", "PassiveGroup"} {
-		raw, err := nbt.GetIntArray(ed, key)
-		if err != nil {
-			continue
-		}
-		if uuid, err := nbt.UUIDFromInts(raw); err == nil {
+		if uuid := uuidOr(ed, key); uuid != "" {
 			return uuid
 		}
 	}
@@ -172,4 +168,21 @@ func less(p, q model.Position) bool {
 	default:
 		return p.Z < q.Z
 	}
+}
+
+// uuidOr reads a UUID field, or returns "" when it is absent or malformed.
+//
+// Un groupe de signal absent est le cas normal d'un signal posé en bout de voie,
+// pas une anomalie : rendre une chaîne vide plutôt qu'une erreur évite de faire
+// échouer la lecture du réseau entier pour un côté inutilisé.
+func uuidOr(c nbt.Compound, key string) string {
+	raw, err := nbt.GetIntArray(c, key)
+	if err != nil {
+		return ""
+	}
+	uuid, err := nbt.UUIDFromInts(raw)
+	if err != nil {
+		return ""
+	}
+	return uuid
 }

@@ -30,6 +30,11 @@ type TrackEdge struct {
 
 // TrackPoint is any other infrastructure point of a graph: switches, buffers,
 // couplers, Navigator penalty anchors. Le type distingue (F1 §3.1).
+//
+// Aucun n'est relevé à l'issue du lot 1 : les clés de Points correspondantes
+// sont à zéro élément sur les deux maps, et les nœuds du graphe n'ont ni
+// identifiant ni type pour les remplacer. Voir le commentaire
+// d'extrait_track_point dans schema.sql — écart E-09, tranché le 16/12/2026.
 type TrackPoint struct {
 	UUID      string
 	Kind      string // railways:switch, railways:buffer, ...
@@ -38,11 +43,27 @@ type TrackPoint struct {
 }
 
 // Signal is a signal or semaphore.
+//
+// Un signal Create est bidirectionnel : les champs en Reverse portent le sens 2
+// (Type2, Group2) et les autres le sens 1. Relevé le 16/12/2026 sur Midway :
+// 183 ENTRY_SIGNAL et 44 CROSS_SIGNAL en sens 1, 184 et 43 en sens 2 — certains
+// signaux n'ont donc pas le même type des deux côtés, et n'en garder qu'un
+// perdrait la moitié de la signalisation (écart E-10).
+//
+// Les états (State1/State2) ne sont pas relevés ici : ils décrivent la
+// circulation à l'instant de la sauvegarde, pas l'infrastructure. Ils relèvent
+// du lot 4.
 type Signal struct {
 	UUID      string
 	GraphUUID string
 	BlockPos  Position
-	Kind      string
+	// Kind et Group portent le sens 1, KindReverse et GroupReverse le sens 2.
+	// Un signal posé en bout de voie peut n'avoir qu'un côté utile, donc les
+	// champs du sens 2 sont facultatifs comme ceux du sens 1.
+	Kind         string // ENTRY_SIGNAL, CROSS_SIGNAL
+	Group        string
+	KindReverse  string
+	GroupReverse string
 }
 
 // Dimension is one entry of the save's dimension palette.

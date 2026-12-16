@@ -541,3 +541,99 @@ func TestStationAssemblingFlagIsRead(t *testing.T) {
 		t.Error("le drapeau d'assemblage a été relevé à tort")
 	}
 }
+
+// Les deux sens d'un signal sont relevés. Ce n'est pas une précaution
+// théorique : mesuré le 16/12/2026, **85 signaux sur 227** portent un type
+// différent de chaque côté sur Midway (5 sur 18 sur Elderland). N'en garder
+// qu'un perdrait plus d'un tiers de l'information de type.
+func TestSignalsCarryBothDirections(t *testing.T) {
+	cases := map[string]struct{ total, differing int }{
+		"elderland": {total: 18, differing: 5},
+		"midway":    {total: 227, differing: 85},
+	}
+	for m, want := range cases {
+		t.Run(m, func(t *testing.T) {
+			n, err := Read(saveDir(t, m))
+			if err != nil {
+				t.Fatalf("Read : %v", err)
+			}
+			if len(n.Signals) != want.total {
+				t.Fatalf("signaux = %d, attendu %d", len(n.Signals), want.total)
+			}
+			var differing int
+			for _, s := range n.Signals {
+				if s.KindReverse == "" {
+					t.Errorf("signal %s sans type en sens 2", s.UUID)
+				}
+				if s.Kind != s.KindReverse {
+					differing++
+				}
+			}
+			// Le compte exact : un sens 2 recopié du sens 1 — ou lu sous la
+			// mauvaise clé — donnerait zéro, et un champ vidé donnerait tout.
+			if differing != want.differing {
+				t.Errorf("signaux aux deux sens différents = %d, attendu %d",
+					differing, want.differing)
+			}
+		})
+	}
+}
+
+// Chaque côté d'un signal protège un canton différent : les deux groupes sont
+// renseignés et toujours distincts sur les deux maps. Ne relever que Group1
+// perdrait la moitié des rattachements aux cantons.
+func TestSignalsCarryBothGroups(t *testing.T) {
+	for _, m := range []string{"elderland", "midway"} {
+		t.Run(m, func(t *testing.T) {
+			n, err := Read(saveDir(t, m))
+			if err != nil {
+				t.Fatalf("Read : %v", err)
+			}
+			if len(n.Signals) == 0 {
+				t.Fatal("aucun signal : le test ne vérifie rien")
+			}
+			for _, s := range n.Signals {
+				if s.Group == "" {
+					t.Errorf("signal %s sans groupe en sens 1", s.UUID)
+				}
+				if s.GroupReverse == "" {
+					t.Errorf("signal %s sans groupe en sens 2", s.UUID)
+				}
+				if s.Group == s.GroupReverse {
+					t.Errorf("signal %s : les deux sens pointent le même groupe %s",
+						s.UUID, s.Group)
+				}
+			}
+		})
+	}
+}
+
+// Un signal dont un côté est inutilisé reste lisible : son groupe manquant rend
+// une chaîne vide, et non une erreur qui ferait échouer la lecture du réseau
+// entier. Les maps de test n'en portent aucun, d'où ce cas construit.
+func TestSignalWithOneUnusedSide(t *testing.T) {
+	g := nbt.Compound{
+		"Id": []int32{1, 2, 3, 4},
+		"Points": nbt.Compound{
+			pointSignal: []any{
+				nbt.Compound{
+					"Id":     []int32{5, 6, 7, 8},
+					"Type1":  "ENTRY_SIGNAL",
+					"Group1": []int32{9, 10, 11, 12},
+					// Pas de Type2 ni de Group2 : côté inutilisé.
+				},
+			},
+		},
+	}
+	signals := parseSignals(g, "graphe")
+	if len(signals) != 1 {
+		t.Fatalf("signaux = %d, attendu 1", len(signals))
+	}
+	s := signals[0]
+	if s.Kind != "ENTRY_SIGNAL" || s.Group == "" {
+		t.Errorf("sens 1 = %q/%q, attendu renseigné", s.Kind, s.Group)
+	}
+	if s.KindReverse != "" || s.GroupReverse != "" {
+		t.Errorf("sens 2 = %q/%q, attendu vide", s.KindReverse, s.GroupReverse)
+	}
+}

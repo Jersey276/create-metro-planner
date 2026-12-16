@@ -137,20 +137,17 @@ func parseSignals(g nbt.Compound, graphUUID string) []model.Signal {
 		if err != nil {
 			continue
 		}
+		// Les deux sens de circulation sont relevés : un signal Create est
+		// bidirectionnel, et n'en garder qu'un perdrait la moitié de la
+		// signalisation (écart E-10, tranché le 16/12/2026).
 		out = append(out, model.Signal{
-			UUID:      uuid,
-			GraphUUID: graphUUID,
-			BlockPos:  edgePos(p),
-			// Seul le sens 1 est relevé : model.Signal et extrait_signal n'ont
-			// qu'une colonne Kind, alors qu'un signal Create est bidirectionnel
-			// (Type1/Type2, State1/State2, Group1/Group2 — un jeu par sens).
-			// Relevé le 16/12/2026 sur Midway : 183 ENTRY_SIGNAL et 44
-			// CROSS_SIGNAL en sens 1, 184 et 43 en sens 2, les deux sens
-			// différant sur certains signaux. Écart E-10, en attente d'arbitrage
-			// sur le schéma. Aucun test ne peut distinguer Type1 de Type2 tant
-			// que la colonne est unique : c'est le schéma qu'il faut trancher,
-			// pas la couverture qu'il faut étendre.
-			Kind: nbt.GetStringOr(p, "", "Type1"),
+			UUID:         uuid,
+			GraphUUID:    graphUUID,
+			BlockPos:     edgePos(p),
+			Kind:         nbt.GetStringOr(p, "", "Type1"),
+			Group:        uuidOr(p, "Group1"),
+			KindReverse:  nbt.GetStringOr(p, "", "Type2"),
+			GroupReverse: uuidOr(p, "Group2"),
 		})
 	}
 	return out

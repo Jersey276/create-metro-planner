@@ -62,9 +62,9 @@ l'identifiant non. Vérifié en §7.
 | `extrait_rail_graph` | Graphes indépendants (22 sur Midway) | `RailGraphs` |
 | `extrait_station` | **Quais**, avec nom, UUID et position du bloc | `RailGraphs[].Points["create:station"]` |
 | `extrait_station_group` | Gares regroupant plusieurs quais | `StationTags` (Navigator) |
-| `extrait_track_point` | Aiguillages, heurtoirs, attelages, ancres | `Points[...]`, une table, le type distingue |
-| `extrait_track_edge` | Tronçons, avec matériau et longueur | `Nodes[].To` |
-| `extrait_signal`, `extrait_signal_block` | Signaux (264) et cantons (3 334) | `SignalBlocks` |
+| `extrait_track_point` | Aiguillages, heurtoirs, attelages, ancres — **vide à l'issue du lot 1** (E-09) | `Points[...]`, une table, le type distingue |
+| `extrait_track_edge` | Tronçons, avec matériau et longueur (6 173 sur Midway) | `Nodes[].Connections[]`, dédoublonnés (D-15) |
+| `extrait_signal`, `extrait_signal_block` | Signaux (227 dans le graphe) et cantons (3 334) ; un signal porte **deux sens** (E-10) | `Points["create:signal"]`, `SignalBlocks` |
 
 Trois points qui viennent directement des relevés de F1 :
 
@@ -77,6 +77,17 @@ Trois points qui viennent directement des relevés de F1 :
    au lot 3 (lacune L-05).
 3. **`block_x/y/z` est le lien vers `region/`** : c'est `BlockEntityPos`, qui permet
    la lecture ciblée décidée en F2 — on sait où chercher avant d'ouvrir un `.mca`.
+   Sur `Elderland`, huit gares sur neuf l'ont à `[0 0 0]` : un repli sur la voie
+   prend alors le relais, mais seulement si celle-ci dit autre chose que
+   l'origine, `[0 0 0]` restant une position valide (D-16).
+
+> **227 ou 264 signaux ?** Les deux, et ils comptent des choses différentes :
+> **227** points `create:signal` dans le graphe de `create_tracks.dat`, contre
+> **264** blocs `create:track_signal` dans `region/`. Un signal du graphe porte
+> un ou deux blocs physiques, listés dans ses `Tiles1`/`Tiles2` — vérifié le
+> 16/12/2026 : les 227 signaux totalisent **exactement 264 blocs**, 190 signaux
+> à un bloc et 37 à deux. Les deux relevés du lot 0 concordent donc. C'est le
+> relevé du graphe qui alimente `extrait_signal` ; celui de `region/` concerne F6.
 
 ### 2.2 Lignes
 

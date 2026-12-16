@@ -382,3 +382,79 @@ func TestCreateRemovesFileOnSchemaFailure(t *testing.T) {
 	}
 	_ = db.Close()
 }
+
+// Les quatre colonnes de signalisation bidirectionnelle (écart E-10, tranché le
+// 16/12/2026). Le test porte sur la base **appliquée** et non sur le texte du
+// schéma, pour la même raison que R-23 : c'est ce que SQLite a retenu qui
+// compte. Un signal Create porte un type et un groupe par sens, et 85 signaux
+// sur 227 de Midway diffèrent entre leurs deux côtés — une colonne unique en
+// perdrait plus d'un tiers.
+func TestSignalTableHoldsBothDirections(t *testing.T) {
+	db, err := Create(newFile(t))
+	if err != nil {
+		t.Fatalf("Create : %v", err)
+	}
+	defer func() { _ = db.Close() }()
+
+	cols := map[string]string{}
+	rows, err := db.SQL().Query(`SELECT name, type FROM pragma_table_info('extrait_signal')`)
+	if err != nil {
+		t.Fatalf("colonnes d'extrait_signal : %v", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var name, typ string
+		if err := rows.Scan(&name, &typ); err != nil {
+			t.Fatalf("lecture : %v", err)
+		}
+		cols[name] = typ
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("parcours : %v", err)
+	}
+
+	for _, want := range []string{"kind", "signal_group", "kind_reverse", "signal_group_reverse"} {
+		if cols[want] != "TEXT" {
+			t.Errorf("colonne %s = %q, attendue TEXT", want, cols[want])
+		}
+	}
+	// Les deux sens doivent rester facultatifs : un signal posé en bout de voie
+	// n'a qu'un côté utile, et un NOT NULL le rejetterait.
+	var notNull int
+	if err := db.SQL().QueryRow(
+		`SELECT count(*) FROM pragma_table_info('extrait_signal')
+		 WHERE name LIKE '%kind%' AND "notnull" = 1`).Scan(&notNull); err != nil {
+		t.Fatalf("contrainte NOT NULL : %v", err)
+	}
+	if notNull != 0 {
+		t.Errorf("%d colonnes de type sont NOT NULL : un signal à un seul côté serait rejeté", notNull)
+	}
+}
+
+// extrait_track_point reste vide à l'issue du lot 1 (écart E-09), mais la table
+// doit exister : F4a ne la remplit pas faute de source, et non parce qu'elle
+// aurait été retirée. La distinction compte pour le réimport de F7, qui vide et
+// reconstruit les tables extrait_*.
+func TestTrackPointTableExistsButStaysEmpty(t *testing.T) {
+	db, err := Create(newFile(t))
+	if err != nil {
+		t.Fatalf("Create : %v", err)
+	}
+	defer func() { _ = db.Close() }()
+
+	var n int
+	if err := db.SQL().QueryRow(
+		`SELECT count(*) FROM sqlite_master WHERE type='table' AND name='extrait_track_point'`).
+		Scan(&n); err != nil {
+		t.Fatalf("recherche de la table : %v", err)
+	}
+	if n != 1 {
+		t.Fatal("extrait_track_point n'existe pas : la table doit rester, même vide")
+	}
+	if err := db.SQL().QueryRow(`SELECT count(*) FROM extrait_track_point`).Scan(&n); err != nil {
+		t.Fatalf("lecture de la table : %v", err)
+	}
+	if n != 0 {
+		t.Errorf("lignes = %d, attendu 0 sur un projet neuf", n)
+	}
+}
