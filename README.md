@@ -93,7 +93,7 @@ horaires Create.
 | [`docs/PLAN.md`](docs/PLAN.md) | Plan d'ensemble, lots 0 à 7 |
 | [`docs/architecture.md`](docs/architecture.md) | Modules et règles de dépendance |
 | [`docs/modele-donnees.md`](docs/modele-donnees.md) | Modèle du fichier projet |
-| [`docs/schema/schema.sql`](docs/schema/schema.sql) | Schéma SQLite, exécutable |
+| [`internal/store/schema.sql`](internal/store/schema.sql) | Schéma SQLite, exécutable |
 | [`docs/choix-interface.md`](docs/choix-interface.md) | Choix de la technologie d'interface |
 | [`docs/exploration-maps.md`](docs/exploration-maps.md) | Relevé des données réelles des maps |
 | [`docs/maquettes/`](docs/maquettes/) | Maquettes des écrans |

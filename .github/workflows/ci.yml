@@ -57,12 +57,19 @@ jobs:
             (cd "$m" && go build ./... && go vet ./...)
           done
 
-      # Le binaire ne doit contenir aucun paquet cgo. Vérification explicite
-      # plutôt que confiance dans la variable d'environnement.
+      # Aucun paquet cgo ne doit être lié. Vérification explicite plutôt que
+      # confiance dans la variable d'environnement.
+      #
+      # La vérification porte sur TOUT le module, pas seulement sur
+      # cmd/metro-planner : un paquet interne peut porter une dépendance que la
+      # commande n'importe pas encore. C'était le cas au lot 1 F3, où
+      # modernc.org/sqlite est entré dans internal/store avant que la commande
+      # ne s'en serve — l'ancienne vérification l'aurait manqué.
       - name: Vérifier l'absence de cgo
         run: |
-          if go list -deps ./cmd/metro-planner | grep -q '^runtime/cgo$'; then
+          if go list -deps ./... | grep -q '^runtime/cgo$'; then
             echo "runtime/cgo est lié : la règle « pas de cgo » est enfreinte"
+            go list -deps ./... | grep '^runtime/cgo$'
             exit 1
           fi
           echo "aucun paquet cgo lié"

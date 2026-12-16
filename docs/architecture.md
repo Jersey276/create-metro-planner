@@ -144,7 +144,7 @@ La séparation est physique : les tables extraites peuvent être vidées et reco
 sans toucher aux tables saisies, qui référencent les UUID.
 
 Schéma fixé en F4 : [`modele-donnees.md`](modele-donnees.md), exécutable dans
-[`schema/schema.sql`](schema/schema.sql). Trois préfixes — `extrait_`, `saisi_`,
+[`internal/store/schema.sql`](../internal/store/schema.sql). Trois préfixes — `extrait_`, `saisi_`,
 `sync_` — et un invariant que ce module doit préserver : **aucune clé étrangère de
 `saisi_*` vers `extrait_*`**, faute de quoi un réimport détruirait les données saisies
 ou ne pourrait plus régénérer les tables extraites. Le rattachement est vérifié par
@@ -307,6 +307,7 @@ internal/
   reader/                 extraction depuis une sauvegarde
     tracks/ navigator/ electro/ world/ mods/
   store/                  fichier projet SQLite
+    schema.sql            schéma embarqué par go:embed
   analysis/               lignes, règles, flux
   render/                 PNG et Tableaux Minecraft
   ui/                     interface web locale : serveur HTTP + embed.FS (D-02)
@@ -314,7 +315,6 @@ internal/
   arch/                   tests des règles de dépendance ci-dessus
 testdata/                 extrait figé des deux maps
 docs/                     plan, exploration, documents de lot
-  schema/                 schéma SQLite du fichier projet (F4)
   maquettes/              maquettes des écrans (F5)
 tools/                    outils de préparation, hors du module principal
 ```

@@ -1,7 +1,7 @@
 # Modèle de données du fichier projet
 
 Livrable de la fonctionnalité **F4** du [lot 0](lots/lot-0.md) · 14/12/2026
-Schéma exécutable : [`schema/schema.sql`](schema/schema.sql)
+Schéma exécutable : [`internal/store/schema.sql`](../internal/store/schema.sql)
 
 Un fichier projet par map, au format SQLite, lu et écrit par `modernc.org/sqlite`
 (Go pur, règle « pas de cgo »). Le schéma a été **appliqué sur une vraie base** et ses
