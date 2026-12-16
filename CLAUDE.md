@@ -49,4 +49,14 @@ Chaque lot a son document `docs/lots/lot-N.md`, créé au démarrage du lot, ave
 
 ## Langue
 
-Échanges et documents en français.
+- **Échanges et documents en français** : conversations, documents de lot, plan,
+  documentation, et les commentaires du code.
+- **Dépôt en anglais** : titres et corps des PR, messages de commit, noms de branches,
+  identifiants du code (paquets, types, fonctions, champs). Les issues et les brouillons
+  du projet GitHub restent en français, étant des documents de travail.
+
+Tranché le 16/12/2026 par Tristan, après les PR #20 et #21 rédigées en anglais. La
+frontière est celle du lecteur : ce que lit un contributeur de passage sur GitHub est en
+anglais, ce qui sert à conduire le projet est en français. Les commentaires du code
+suivent le français parce qu'ils portent les décisions et leurs justifications, pas la
+mécanique.
