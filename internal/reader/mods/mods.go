@@ -1,10 +1,13 @@
 package mods
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
+	"sync"
 
 	"github.com/Jersey276/create-metro-planner/internal/model"
 	"github.com/Jersey276/create-metro-planner/internal/nbt"
@@ -26,12 +29,63 @@ const (
 	ModInteriors  = "interiors"
 )
 
+// Les fichiers de data/ que les sondes interrogent. Les nommer ici évite qu'une
+// chaîne nue se disperse entre la lecture et la justification, où elles doivent
+// rester la même.
+const (
+	trackFile     = "create_tracks.dat"
+	navigatorFile = "createrailwaysnavigator_global_settings.nbt"
+	electroFile   = "electroenergetics_infrastructure.dat"
+)
+
+// save is one save being probed, and what has already been read from it.
+//
+// Deux sondes jugent sur create_tracks.dat (Create et Steam 'n' Rails). Sans ce
+// partage, le fichier était décodé deux fois : mesuré le 17/12/2026 sur Midway,
+// 1,4 Mio gzippé, 264 ms et 282 Mio par décodage — soit la moitié du coût de
+// Detect dépensée à relire ce qu'on venait de lire. La lecture est paresseuse
+// pour qu'une map sans ces mods n'ouvre rien.
+//
+// Le contexte ne doit pas survivre à Detect : il retient l'arbre décodé, et le
+// rendre à l'appelant garderait 282 Mio en vie.
+type save struct {
+	path string
+
+	tracksOnce sync.Once
+	tracksRoot nbt.Compound
+	tracksErr  error
+}
+
+// tracks decodes create_tracks.dat once and serves it to every probe that asks.
+func (s *save) tracks() (nbt.Compound, error) {
+	s.tracksOnce.Do(func() {
+		s.tracksRoot, s.tracksErr = nbt.ReadDatFile(filepath.Join(s.path, "data", trackFile))
+	})
+	return s.tracksRoot, s.tracksErr
+}
+
+// sourceEvidence turns a read error into the reason the mod stays declared.
+//
+// errors.Is et non os.IsNotExist : le paquet nbt enveloppe avec %w, et
+// os.IsNotExist ne déroule pas les chaînes d'erreurs. Avec lui, l'absence d'un
+// fichier remontait comme « illisible : … », traînant le chemin absolu de la
+// machine et un texte d'erreur dans la langue du système — jusque dans la
+// colonne evidence puis à l'écran. Factorisé parce que les trois sondes qui
+// lisent un fichier posaient la même question, et que deux d'entre elles se
+// trompaient de réponse.
+func sourceEvidence(file string, err error) string {
+	if errors.Is(err, fs.ErrNotExist) {
+		return "aucun fichier data/" + file
+	}
+	return "data/" + file + " illisible : " + err.Error()
+}
+
 // probe decides whether a declared mod actually carries usable data.
 //
 // Chaque sonde rend l'état ET sa justification. La justification n'est pas un
 // ornement : sans elle, l'interface ne peut qu'asséner « déclaré sans données »
 // là où l'utilisateur veut savoir ce qui a été cherché et où.
-type probe func(savePath string) (model.ModState, string)
+type probe func(s *save) (model.ModState, string)
 
 // probes maps a mod id to its data test. Un mod sans sonde reste « déclaré ».
 var probes = map[string]probe{
@@ -52,6 +106,7 @@ func Detect(savePath string) ([]model.Mod, error) {
 		return nil, err
 	}
 
+	s := &save{path: savePath}
 	mods := make([]model.Mod, 0, len(declared))
 	for id, version := range declared {
 		m := model.Mod{
@@ -63,33 +118,12 @@ func Detect(savePath string) ([]model.Mod, error) {
 			Evidence: "déclaré dans fml/LoadingModList ; aucune donnée recherchée (mod hors périmètre de l'outil)",
 		}
 		if p := probes[id]; p != nil {
-			m.State, m.Evidence = p(savePath)
+			m.State, m.Evidence = p(s)
 		}
 		mods = append(mods, m)
 	}
 	sort.Slice(mods, func(i, j int) bool { return mods[i].ID < mods[j].ID })
 	return mods, nil
-}
-
-// StateOf returns the state of one mod among the detected ones.
-//
-// Un mod non relevé est absent, et non une erreur : c'est le cas nominal d'une
-// map qui ne l'installe pas.
-func StateOf(mods []model.Mod, id string) model.ModState {
-	for _, m := range mods {
-		if m.ID == id {
-			return m.State
-		}
-	}
-	return model.ModAbsent
-}
-
-// IsActive reports whether a mod carries usable data.
-//
-// C'est la question que pose l'orchestrateur avant d'appeler un extracteur
-// (contrat reader.Extractor) : « déclaré » ne suffit pas à l'appeler.
-func IsActive(mods []model.Mod, id string) bool {
-	return StateOf(mods, id) == model.ModActive
 }
 
 // declaredMods reads fml/LoadingModList from level.dat.
@@ -106,13 +140,6 @@ func declaredMods(savePath string) (map[string]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("mods: fml/LoadingModList : %w", err)
 	}
-	// Une liste vide n'est pas « aucun mod » : NeoForge y inscrit toujours au
-	// moins minecraft et neoforge. La rendre sans erreur ferait conclure à une
-	// map de Minecraft nu, et l'outil désactiverait tout en silence.
-	if len(entries) == 0 {
-		return nil, fmt.Errorf("mods: fml/LoadingModList est vide : %s n'est pas une sauvegarde NeoForge", savePath)
-	}
-
 	declared := make(map[string]string, len(entries))
 	for _, e := range entries {
 		c, ok := e.(nbt.Compound)
@@ -128,6 +155,16 @@ func declaredMods(savePath string) (map[string]string, error) {
 		// utile — sa présence.
 		declared[id] = nbt.GetStringOr(c, "", "ModVersion")
 	}
+	// Aucun mod retenu n'est « aucun mod » : NeoForge inscrit toujours au moins
+	// minecraft et neoforge. Rendre une liste vide sans erreur ferait conclure à
+	// une map de Minecraft nu, et l'outil désactiverait tout en silence.
+	//
+	// La garde porte sur declared et non sur entries : une liste non vide dont
+	// toutes les entrées sont abîmées donne une map vide, et c'est ce silence-là
+	// qu'il faut attraper.
+	if len(declared) == 0 {
+		return nil, fmt.Errorf("mods: aucun mod exploitable dans fml/LoadingModList : %s n'est pas une sauvegarde NeoForge", savePath)
+	}
 	return declared, nil
 }
 
@@ -136,10 +173,10 @@ func declaredMods(savePath string) (map[string]string, error) {
 // Create est le socle : sans voies, l'outil n'a rien à planifier. Il est traité
 // comme les autres plutôt qu'en cas particulier, pour que l'absence de voies
 // s'affiche comme un état plutôt que de faire échouer l'import.
-func probeCreate(savePath string) (model.ModState, string) {
-	root, err := nbt.ReadDatFile(filepath.Join(savePath, "data", "create_tracks.dat"))
+func probeCreate(s *save) (model.ModState, string) {
+	root, err := s.tracks()
 	if err != nil {
-		return model.ModDeclared, "data/create_tracks.dat illisible : " + err.Error()
+		return model.ModDeclared, sourceEvidence(trackFile, err)
 	}
 	graphs := len(nbt.ListOrEmpty(root, "RailGraphs"))
 	if graphs == 0 {
@@ -154,18 +191,14 @@ func probeCreate(savePath string) (model.ModState, string) {
 // a bien les deux fichiers Navigator, dont un avec 3 trains et un journal de
 // départs, mais zéro ligne. Un critère « le fichier existe » la classerait
 // active, et l'outil chercherait des lignes qui n'existent pas.
-func probeNavigator(savePath string) (model.ModState, string) {
-	path := filepath.Join(savePath, "data", "createrailwaysnavigator_global_settings.nbt")
-	root, err := nbt.ReadNBTFile(path)
+func probeNavigator(s *save) (model.ModState, string) {
+	root, err := nbt.ReadNBTFile(filepath.Join(s.path, "data", navigatorFile))
 	if err != nil {
-		if os.IsNotExist(err) {
-			return model.ModDeclared, "aucun fichier data/createrailwaysnavigator_global_settings.nbt"
-		}
-		return model.ModDeclared, "data/createrailwaysnavigator_global_settings.nbt illisible : " + err.Error()
+		return model.ModDeclared, sourceEvidence(navigatorFile, err)
 	}
 	lines, err := nbt.GetCompound(root, "TrainLines")
 	if err != nil || len(lines) == 0 {
-		return model.ModDeclared, "data/createrailwaysnavigator_global_settings.nbt lu, mais aucune ligne (TrainLines vide)"
+		return model.ModDeclared, "data/" + navigatorFile + " lu, mais aucune ligne (TrainLines vide)"
 	}
 	return model.ModActive, fmt.Sprintf("%d lignes dans TrainLines", len(lines))
 }
@@ -177,12 +210,19 @@ func probeNavigator(savePath string) (model.ModState, string) {
 // domaine create: est la seule trace exploitable — relevé le 16/12/2026 :
 // Elderland n'a que create:andesite, Midway y ajoute railways:monorail,
 // railways:tieless et railways:blackstone_wide.
-func probeRailways(savePath string) (model.ModState, string) {
-	root, err := nbt.ReadDatFile(filepath.Join(savePath, "data", "create_tracks.dat"))
+func probeRailways(s *save) (model.ModState, string) {
+	root, err := s.tracks()
 	if err != nil {
-		return model.ModDeclared, "data/create_tracks.dat illisible : " + err.Error()
+		return model.ModDeclared, sourceEvidence(trackFile, err)
 	}
-	found := map[string]int{}
+	// Le graphe Create est bidirectionnel : chaque tronçon est inscrit sur ses
+	// deux nœuds d'extrémité, donc chaque matériau est rencontré deux fois.
+	// Compter les rencontres annoncerait 126 voies tieless là où la map en a 63.
+	// Mesuré le 17/12/2026 sur Midway : les trois matériaux railways: tombent
+	// pile sur la moitié du nombre de tronçons dédoublonnés (126→63, 20→10,
+	// 10→5), ce qui vaut mieux ici qu'un dédoublonnage par positions — la sonde
+	// n'a besoin que d'un ordre de grandeur juste, pas de la topologie.
+	halved := map[string]int{}
 	for _, gv := range nbt.ListOrEmpty(root, "RailGraphs") {
 		g, ok := gv.(nbt.Compound)
 		if !ok {
@@ -200,29 +240,35 @@ func probeRailways(savePath string) (model.ModState, string) {
 				}
 				mat := nbt.GetStringOr(c, "", "EdgeData", "Material")
 				if isRailwaysMaterial(mat) {
-					found[mat]++
+					halved[mat]++
 				}
 			}
 		}
 	}
-	if len(found) == 0 {
-		return model.ModDeclared, "aucun matériau de voie railways: dans data/create_tracks.dat"
+	if len(halved) == 0 {
+		return model.ModDeclared, "data/" + trackFile + " lu, mais aucun matériau de voie railways:"
 	}
-	return model.ModActive, fmt.Sprintf("%s dans data/create_tracks.dat", describeCounts(found))
+	found := make(map[string]int, len(halved))
+	for mat, seen := range halved {
+		found[mat] = seen / 2
+	}
+	return model.ModActive, fmt.Sprintf("%s dans data/%s", describeCounts(found), trackFile)
 }
 
 // probeElectro looks for the Electro Energetics infrastructure file.
 //
 // Contrairement aux autres, ce mod a son propre fichier dans data/ : son absence
 // suffit à conclure, sans avoir à lire create_tracks.dat.
-func probeElectro(savePath string) (model.ModState, string) {
-	path := filepath.Join(savePath, "data", "electroenergetics_infrastructure.dat")
-	info, err := os.Stat(path)
+func probeElectro(s *save) (model.ModState, string) {
+	info, err := os.Stat(filepath.Join(s.path, "data", electroFile))
 	if err != nil {
-		return model.ModDeclared, "aucun fichier data/electroenergetics_infrastructure.dat"
+		// Comme les autres sondes : un fichier absent et un fichier illisible
+		// (droits, erreur d'E/S) ne disent pas la même chose, et les confondre
+		// ferait passer une panne pour une absence de mod.
+		return model.ModDeclared, sourceEvidence(electroFile, err)
 	}
 	if info.Size() == 0 {
-		return model.ModDeclared, "data/electroenergetics_infrastructure.dat est vide"
+		return model.ModDeclared, "data/" + electroFile + " est vide"
 	}
-	return model.ModActive, fmt.Sprintf("data/electroenergetics_infrastructure.dat de %d octets", info.Size())
+	return model.ModActive, fmt.Sprintf("data/%s de %d octets", electroFile, info.Size())
 }

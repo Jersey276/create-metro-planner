@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"encoding/binary"
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -116,4 +117,26 @@ func writeLevelDat(t *testing.T, path string, mods []modEntry) {
 	b.WriteByte(tagEnd) // fin de « fml »
 	b.WriteByte(tagEnd) // fin de la racine
 	writeGzipped(t, path, b.Bytes())
+}
+
+// tempSave returns a scratch save directory with its data/ already created.
+//
+// Les cinq tests de sondes ouvraient tous sur les mêmes trois lignes de
+// cérémonie, ce qui noyait le cas vérifié.
+func tempSave(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "data"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// probed wraps a save directory the way Detect does, so a test can call a probe.
+//
+// Les sondes prennent le contexte de sauvegarde et non un chemin, pour partager
+// le décodage de create_tracks.dat. Les tests passent donc par la même porte que
+// Detect plutôt que par une variante à eux.
+func probed(dir string) *save {
+	return &save{path: dir}
 }

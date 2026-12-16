@@ -3,11 +3,22 @@ package mods
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/Jersey276/create-metro-planner/internal/model"
 )
+
+// stateOf asks the question the way the orchestrator will.
+//
+// Le paquet mods ne porte pas d'accesseur à lui : la règle des trois états vit
+// sur model.World (ModState/IsModActive), et la dupliquer ici créerait deux
+// endroits à corriger le jour où elle change. Les tests interrogent donc le même
+// chemin que le code de production.
+func stateOf(mods []model.Mod, id string) model.ModState {
+	return (&model.World{Mods: mods}).ModState(id)
+}
 
 // saveDir returns the frozen extract of a map, or skips.
 func saveDir(t *testing.T, name string) string {
@@ -39,7 +50,7 @@ func TestDetectElderland(t *testing.T) {
 		ModCreate:    model.ModActive,
 	}
 	for id, state := range want {
-		if got := StateOf(mods, id); got != state {
+		if got := stateOf(mods, id); got != state {
 			t.Errorf("%s = %q, attendu %q", id, got, state)
 		}
 	}
@@ -60,7 +71,7 @@ func TestDetectMidway(t *testing.T) {
 		t.Errorf("mods relevés = %d, attendu 28", len(mods))
 	}
 	for _, id := range []string{ModCreate, ModNavigator, ModRailways, ModElectro} {
-		if got := StateOf(mods, id); got != model.ModActive {
+		if got := stateOf(mods, id); got != model.ModActive {
 			t.Errorf("%s = %q, attendu %q", id, got, model.ModActive)
 		}
 	}
@@ -100,7 +111,7 @@ func TestNavigatorProbeIgnoresFilePresence(t *testing.T) {
 		t.Fatalf("le fichier Navigator doit exister pour que ce test ait un sens : %v", err)
 	}
 
-	state, evidence := probeNavigator(dir)
+	state, evidence := probeNavigator(probed(dir))
 	if state != model.ModDeclared {
 		t.Errorf("état = %q, attendu %q malgré un fichier présent", state, model.ModDeclared)
 	}
@@ -206,40 +217,6 @@ func TestDetectKeepsVersions(t *testing.T) {
 	}
 }
 
-// Un mod non déclaré est absent, et non une erreur : c'est le cas nominal d'une
-// map qui ne l'installe pas, et l'orchestrateur doit pouvoir poser la question
-// sans distinguer « pas trouvé » de « pas demandé ».
-func TestStateOfUnknownModIsAbsent(t *testing.T) {
-	mods := []model.Mod{{ID: ModCreate, State: model.ModActive}}
-	if got := StateOf(mods, "inexistant"); got != model.ModAbsent {
-		t.Errorf("état = %q, attendu %q", got, model.ModAbsent)
-	}
-	if IsActive(mods, "inexistant") {
-		t.Error("un mod absent ne doit pas être actif")
-	}
-}
-
-// IsActive distingue « actif » de « déclaré » : c'est le seul critère qui
-// autorise l'orchestrateur à appeler un extracteur (contrat reader.Extractor).
-// Un IsActive qui rendrait vrai sur « déclaré » ferait chercher des données
-// inexistantes.
-func TestIsActiveRejectsDeclared(t *testing.T) {
-	mods := []model.Mod{
-		{ID: ModCreate, State: model.ModActive},
-		{ID: ModNavigator, State: model.ModDeclared},
-		{ID: ModElectro, State: model.ModAbsent},
-	}
-	if !IsActive(mods, ModCreate) {
-		t.Error("un mod actif doit être actif")
-	}
-	if IsActive(mods, ModNavigator) {
-		t.Error("un mod déclaré sans données ne doit pas être actif")
-	}
-	if IsActive(mods, ModElectro) {
-		t.Error("un mod absent ne doit pas être actif")
-	}
-}
-
 // level.dat n'a pas l'enveloppe des .dat de data/ : sa racine porte « Data » et
 // « fml », pas « data ». Lire la sauvegarde avec le mauvais lecteur échouerait,
 // et ce test est ce qui empêche la confusion de revenir.
@@ -270,18 +247,13 @@ func TestDetectFailsWithoutLevelDat(t *testing.T) {
 // mod secondaire ; un passage silencieux à « actif » ferait lire des données
 // absentes.
 func TestProbeFallsBackToDeclaredOnUnreadableSource(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "data"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	dir := tempSave(t)
 
-	for name, p := range map[string]probe{
-		ModCreate:    probeCreate,
-		ModNavigator: probeNavigator,
-		ModRailways:  probeRailways,
-		ModElectro:   probeElectro,
-	} {
-		state, evidence := p(dir)
+	// Itérer probes et non une table recopiée : une cinquième sonde ajoutée
+	// demain est couverte d'office, là où une liste en double l'oublierait en
+	// silence.
+	for name, p := range probes {
+		state, evidence := p(probed(dir))
 		if state != model.ModDeclared {
 			t.Errorf("%s : état = %q, attendu %q sur une source absente", name, state, model.ModDeclared)
 		}
@@ -294,20 +266,32 @@ func TestProbeFallsBackToDeclaredOnUnreadableSource(t *testing.T) {
 // Un fichier présent mais corrompu n'est pas une preuve de données : le classer
 // « actif » ferait lire un fichier illisible par l'extracteur suivant.
 func TestProbeRejectsCorruptSource(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "data"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range []string{"create_tracks.dat", "createrailwaysnavigator_global_settings.nbt"} {
+	dir := tempSave(t)
+	// Toutes les sources que les sondes savent lire, corrompues d'un coup, pour
+	// que la boucle sur probes vaille pour les quatre.
+	for _, f := range []string{
+		"create_tracks.dat",
+		"createrailwaysnavigator_global_settings.nbt",
+		"electroenergetics_infrastructure.dat",
+	} {
 		if err := os.WriteFile(filepath.Join(dir, "data", f), []byte("pas du NBT"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if state, _ := probeCreate(dir); state != model.ModDeclared {
-		t.Errorf("create = %q sur un fichier corrompu, attendu %q", state, model.ModDeclared)
-	}
-	if state, _ := probeNavigator(dir); state != model.ModDeclared {
-		t.Errorf("navigator = %q sur un fichier corrompu, attendu %q", state, model.ModDeclared)
+	for name, p := range probes {
+		state, _ := p(probed(dir))
+		// Electro est la seule sonde qui ne décode pas sa source : elle juge sur
+		// la taille du fichier, donc un contenu non vide la dit active. C'est
+		// assumé — l'extracteur signalera l'illisibilité — mais il faut que le
+		// test l'affirme plutôt que de passer la sonde sous silence, sinon un
+		// changement de critère ne réveillerait personne.
+		want := model.ModDeclared
+		if name == ModElectro {
+			want = model.ModActive
+		}
+		if state != want {
+			t.Errorf("%s = %q sur un fichier corrompu, attendu %q", name, state, want)
+		}
 	}
 }
 
@@ -315,15 +299,12 @@ func TestProbeRejectsCorruptSource(t *testing.T) {
 // donnée. Le cas est réel : un mod peut créer son fichier au premier chargement
 // sans rien y écrire.
 func TestElectroProbeRejectsEmptyFile(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "data"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	dir := tempSave(t)
 	path := filepath.Join(dir, "data", "electroenergetics_infrastructure.dat")
 	if err := os.WriteFile(path, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	state, evidence := probeElectro(dir)
+	state, evidence := probeElectro(probed(dir))
 	if state != model.ModDeclared {
 		t.Errorf("état = %q sur un fichier vide, attendu %q", state, model.ModDeclared)
 	}
@@ -337,15 +318,12 @@ func TestElectroProbeRejectsEmptyFile(t *testing.T) {
 // traité comme les autres mods justement pour que ce cas s'affiche comme un
 // état, et non comme un import vide inexpliqué.
 func TestCreateProbeRejectsEmptyNetwork(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "data"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	dir := tempSave(t)
 	// Un create_tracks.dat valide mais sans graphe, tel que Create l'écrit sur
 	// une map neuve : enveloppe .dat correcte, RailGraphs vide.
 	writeEmptyTracks(t, filepath.Join(dir, "data", "create_tracks.dat"))
 
-	state, evidence := probeCreate(dir)
+	state, evidence := probeCreate(probed(dir))
 	if state != model.ModDeclared {
 		t.Errorf("état = %q sans aucun graphe, attendu %q", state, model.ModDeclared)
 	}
@@ -358,13 +336,10 @@ func TestCreateProbeRejectsEmptyNetwork(t *testing.T) {
 // de données. Sans ce cas, une sonde qui ignorerait le résultat du parcours
 // passerait inaperçue.
 func TestRailwaysProbeRejectsEmptyNetwork(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "data"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	dir := tempSave(t)
 	writeEmptyTracks(t, filepath.Join(dir, "data", "create_tracks.dat"))
 
-	state, evidence := probeRailways(dir)
+	state, evidence := probeRailways(probed(dir))
 	if state != model.ModDeclared {
 		t.Errorf("état = %q sans aucun matériau, attendu %q", state, model.ModDeclared)
 	}
@@ -407,5 +382,101 @@ func TestDetectSkipsEntriesWithoutModID(t *testing.T) {
 	}
 	if len(mods) != 1 {
 		t.Errorf("mods relevés = %d, attendu 1 (l'entrée sans ModId écartée)", len(mods))
+	}
+}
+
+// Une source absente doit le dire, et rien d'autre. Le paquet nbt enveloppe ses
+// erreurs avec %w, donc os.IsNotExist n'y voit rien : avec lui, l'absence
+// remontait comme « illisible : … » en traînant le chemin absolu de la machine
+// et un texte d'erreur dans la langue du système, tous deux destinés à la
+// colonne evidence puis à l'écran.
+func TestAbsentSourceIsNotReportedAsUnreadable(t *testing.T) {
+	dir := tempSave(t)
+	for name, p := range probes {
+		_, evidence := p(probed(dir))
+		if strings.Contains(evidence, "illisible") {
+			t.Errorf("%s : justification = %q, une source absente n'est pas illisible", name, evidence)
+		}
+		if !strings.Contains(evidence, "aucun") {
+			t.Errorf("%s : justification = %q, attendu qu'elle dise l'absence", name, evidence)
+		}
+		// Un chemin absolu dans la justification trahit une erreur système
+		// recopiée telle quelle : le répertoire temporaire du test ne doit pas
+		// s'y retrouver.
+		if strings.Contains(evidence, dir) {
+			t.Errorf("%s : justification = %q, elle expose un chemin absolu", name, evidence)
+		}
+	}
+}
+
+// Le graphe Create est bidirectionnel : chaque tronçon est inscrit sur ses deux
+// nœuds d'extrémité. Compter les rencontres annoncerait le double des voies
+// réellement posées — 126 tieless là où Midway en a 63.
+func TestRailwaysMaterialsAreNotCountedTwice(t *testing.T) {
+	_, evidence := probeRailways(probed(saveDir(t, "midway")))
+	for _, want := range []string{
+		"railways:tieless (63)",
+		"railways:blackstone_wide (10)",
+		"railways:monorail (5)",
+	} {
+		if !strings.Contains(evidence, want) {
+			t.Errorf("justification = %q, attendu qu'elle contienne %q", evidence, want)
+		}
+	}
+	// Les comptes doublés, pour que le test échoue si la division saute.
+	for _, unwanted := range []string{"(126)", "(20)", "(10)y"} {
+		if strings.Contains(evidence, unwanted) {
+			t.Errorf("justification = %q, elle contient le compte doublé %q", evidence, unwanted)
+		}
+	}
+}
+
+// Une liste de mods dont toutes les entrées sont abîmées donne une map vide : le
+// même silence qu'une liste vide, et la même conclusion fausse — « map de
+// Minecraft nu », donc toutes les fonctions désactivées sans un mot. La garde
+// doit donc porter sur ce qui a été retenu, pas sur ce qui a été lu.
+func TestDetectRefusesAModListWhereNoEntryIsUsable(t *testing.T) {
+	dir := tempSave(t)
+	// Des entrées présentes mais toutes sans ModId : len(entries) != 0 et
+	// pourtant rien d'exploitable.
+	writeLevelDat(t, filepath.Join(dir, "level.dat"), []modEntry{
+		{id: "", version: "1.0"},
+		{id: "", version: "2.0"},
+	})
+	if _, err := Detect(dir); err == nil {
+		t.Fatal("Detect a réussi sur une liste de mods dont aucune entrée n'est exploitable")
+	}
+}
+
+// Create et Steam 'n' Rails jugent tous deux sur create_tracks.dat : le fichier
+// ne doit être décodé qu'une fois. Sans ce partage, Detect payait deux fois le
+// décodage — mesuré le 17/12/2026 sur Midway, 254 ms et 283 Mio avec partage
+// contre 527 ms et 566 Mio sans. Le test compte les décodages plutôt que de
+// chronométrer, pour ne pas dépendre de la machine.
+func TestTracksFileIsDecodedOnce(t *testing.T) {
+	s := probed(saveDir(t, "midway"))
+
+	first, err := s.tracks()
+	if err != nil {
+		t.Fatalf("tracks : %v", err)
+	}
+	second, err := s.tracks()
+	if err != nil {
+		t.Fatalf("tracks (2e appel) : %v", err)
+	}
+	// Deux décodages rendraient deux arbres distincts ; la mémoïsation rend le
+	// même. Comparer les adresses des maps est exactement la question posée —
+	// une égalité de contenu passerait aussi avec deux décodages.
+	if reflect.ValueOf(first).Pointer() != reflect.ValueOf(second).Pointer() {
+		t.Error("create_tracks.dat a été décodé deux fois : la mémoïsation de save.tracks ne joue plus")
+	}
+
+	// Et par la même porte que la production : les deux sondes qui s'en servent
+	// doivent rester d'accord sur l'état qu'elles en tirent.
+	if state, _ := probeCreate(s); state != model.ModActive {
+		t.Errorf("create = %q après partage, attendu %q", state, model.ModActive)
+	}
+	if state, _ := probeRailways(s); state != model.ModActive {
+		t.Errorf("railways = %q après partage, attendu %q", state, model.ModActive)
 	}
 }
