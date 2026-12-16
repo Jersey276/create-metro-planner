@@ -38,6 +38,19 @@ type DB struct {
 // données saisies, que rien ne régénère. L'appelant qui veut repartir de zéro
 // supprime d'abord, explicitement.
 func Create(path string) (*DB, error) {
+	db, err := createWith(path, schemaSQL)
+	if err != nil {
+		return nil, err
+	}
+	return db, nil
+}
+
+// createWith builds the project file and applies ddl.
+//
+// Le schéma est un paramètre pour que la recette puisse éprouver le nettoyage
+// après échec sans toucher au schéma embarqué : c'est le seul moyen de
+// provoquer la panne tout en laissant le nettoyage au code testé.
+func createWith(path, ddl string) (*DB, error) {
 	if _, err := os.Stat(path); err == nil {
 		return nil, fmt.Errorf("store: %s existe déjà", path)
 	} else if !os.IsNotExist(err) {
@@ -54,7 +67,7 @@ func Create(path string) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := db.applySchema(); err != nil {
+	if err := db.applySchema(ddl); err != nil {
 		_ = db.Close()
 		// Le fichier à moitié construit n'a aucune valeur et tromperait le
 		// prochain appel de Create, qui le verrait comme un projet existant.
@@ -70,14 +83,17 @@ func Create(path string) (*DB, error) {
 // soit il n'existe pas. La transaction le garantit, et accessoirement SQLite n'a
 // plus qu'une écriture synchrone à faire au lieu de 48 — mesuré le 16/12/2026,
 // 213 ms sans transaction contre 12,5 ms avec.
-func (db *DB) applySchema() error {
+//
+// Le SQL est passé en argument plutôt que lu dans schemaSQL, pour que la recette
+// puisse éprouver le nettoyage après échec avec un schéma volontairement fautif.
+func (db *DB) applySchema(ddl string) error {
 	tx, err := db.sql.Begin()
 	if err != nil {
 		return fmt.Errorf("store: ouverture de la transaction : %w", err)
 	}
 	defer func() { _ = tx.Rollback() }() // sans effet après un Commit réussi
 
-	if _, err := tx.Exec(schemaSQL); err != nil {
+	if _, err := tx.Exec(ddl); err != nil {
 		return fmt.Errorf("store: application du schéma : %w", err)
 	}
 	if err := tx.Commit(); err != nil {

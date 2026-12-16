@@ -2,7 +2,6 @@ package store
 
 import (
 	"database/sql"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -195,7 +194,7 @@ func TestCreateRefusesExistingFile(t *testing.T) {
 
 // Un schéma qui échoue ne doit pas laisser de fichier derrière lui : le
 // prochain Create le prendrait pour un projet valide.
-func TestCreateLeavesNoFileOnFailure(t *testing.T) {
+func TestCreateRefusesImpossiblePath(t *testing.T) {
 	// Un chemin dont le parent est un fichier, donc impossible à créer.
 	parent := filepath.Join(t.TempDir(), "fichier")
 	if err := os.WriteFile(parent, []byte("x"), 0o600); err != nil {
@@ -206,7 +205,12 @@ func TestCreateLeavesNoFileOnFailure(t *testing.T) {
 	if _, err := Create(path); err == nil {
 		t.Fatal("aucune erreur alors que le dossier parent est un fichier")
 	}
-	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+
+	// L'assertion porte sur l'absence de fichier, pas sur une erreur précise :
+	// Linux rend ENOTDIR quand un élément du chemin n'est pas un dossier, là où
+	// Windows rend ErrNotExist. Les deux disent qu'il n'y a rien à cet endroit,
+	// et c'est la seule chose qui compte ici.
+	if _, err := os.Stat(path); err == nil {
 		t.Errorf("un fichier subsiste en %s", path)
 	}
 }
@@ -326,4 +330,30 @@ func TestCreateMakesParentDirectories(t *testing.T) {
 	if _, err := os.Stat(path); err != nil {
 		t.Errorf("le fichier n'existe pas : %v", err)
 	}
+}
+
+// Un schéma qui échoue ne doit laisser aucun fichier derrière lui : le prochain
+// Create le prendrait pour un projet valide et refuserait de l'écraser,
+// bloquant l'utilisateur sur une base vide.
+func TestCreateRemovesFileOnSchemaFailure(t *testing.T) {
+	path := newFile(t)
+
+	// createWith est la séquence de Create, le schéma en paramètre : seul ce
+	// détour permet de provoquer l'échec sans toucher au schéma embarqué. Le
+	// nettoyage reste celui du code testé, pas celui du test.
+	_, err := createWith(path, `CREATE TABLE bancale (;`)
+	if err == nil {
+		t.Fatal("aucune erreur sur un schéma fautif")
+	}
+
+	if _, err := os.Stat(path); err == nil {
+		t.Error("le fichier subsiste après l'échec du schéma")
+	}
+
+	// Et la conséquence qui compte : un nouveau Create doit réussir.
+	db, err := Create(path)
+	if err != nil {
+		t.Fatalf("Create après un échec : %v", err)
+	}
+	_ = db.Close()
 }
