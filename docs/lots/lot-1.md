@@ -42,7 +42,7 @@ le décodeur NBT** (F1), et **rien ne peut être écrit avant le fichier projet*
 | --- | --- | --- | --- | --- |
 | F1 | Décodeur NBT | [#4](https://github.com/Jersey276/create-metro-planner/issues/4) | — | ✅ **livrée** — [PR #20](https://github.com/Jersey276/create-metro-planner/pull/20) fusionnée le 16/12 |
 | F2 | Détection des mods | [#5](https://github.com/Jersey276/create-metro-planner/issues/5) | F1 | à faire |
-| F3 | Fichier projet SQLite | [#6](https://github.com/Jersey276/create-metro-planner/issues/6) | — | **en revue** (16/12) |
+| F3 | Fichier projet SQLite | [#6](https://github.com/Jersey276/create-metro-planner/issues/6) | — | ✅ **livrée** — [PR #21](https://github.com/Jersey276/create-metro-planner/pull/21) fusionnée le 16/12 |
 | F4a | Extraction du réseau de voies | [#7](https://github.com/Jersey276/create-metro-planner/issues/7) | F1, F3 | à faire |
 | F4b | Extraction des trains | [#8](https://github.com/Jersey276/create-metro-planner/issues/8) | F1, F3 · F4a pour l'intégration | à faire |
 | F5 | Extraction Navigator | [#9](https://github.com/Jersey276/create-metro-planner/issues/9) | F1, F3 · F4b pour les temps mesurés | à faire |
@@ -57,14 +57,19 @@ indépendantes : elles ne partagent ni fichier source, ni table de sortie.
 
 | Vague | En parallèle | Condition d'entrée |
 | --- | --- | --- |
-| 1 | ~~**F1**~~ (livrée le 16/12) · **F3** · **F8** | aucune (F8 : F3 seule) |
+| 1 | ~~**F1**~~ · ~~**F3**~~ (livrées le 16/12) · **F8** | aucune (F8 : F3 seule) |
 | 2 | **F2** · **F4a** · **F4b** · **F5** (groupes de gares) · **F6** | F1 et F3 livrées |
 | 3 | **F5** (temps mesurés) · **F7** | F4a et F4b livrées |
 
-> **État au 16/12** : F1 est livrée et **F3 est en revue**. À sa fusion, la
-> vague 2 s'ouvre en entier — F2, F4a, F4b, F5 (groupes de gares) et F6
-> deviennent toutes attaquables, en parallèle. F8 l'est déjà, ne dépendant que
-> de F3.
+> **État au 16/12** : **la vague 1 est terminée côté chemin critique** — F1 et
+> F3 sont livrées. La **vague 2 est donc ouverte en entier** : F2, F4a, F4b,
+> F5 (groupes de gares) et F6 sont toutes attaquables, sans ordre imposé entre
+> elles. F8 l'est aussi, ne dépendant que de F3.
+>
+> Six fonctionnalités deviennent disponibles d'un coup, mais le `CLAUDE.md`
+> demande l'essentiel d'abord : **F4a est la suite logique**, puisqu'elle est
+> sur le chemin critique de R-19, le livrable du lot, et que F4b, F5 et F7 en
+> dépendent fonctionnellement.
 
 **F4b et F4a ne sont pas strictement séquentielles.** `extrait_train.graph_uuid`
 référence `extrait_rail_graph`, mais la colonne est *nullable* avec
@@ -131,6 +136,7 @@ vérité des lignes). Elles ne sont pas redonnées ici ; voir
 | D-09 | 16/12/2026 | **`schema.sql` vit dans `internal/store/`**, embarqué dans l'exécutable, et non plus dans `docs/schema/`. | Une directive d'embarquement ne peut pas remonter hors du dossier de son paquet, et l'exécutable doit porter son schéma — même principe que les ressources de l'interface web (D-02). L'alternative d'une copie synchronisée par test a été écartée : deux fichiers à garder identiques sont deux occasions de diverger. Les cinq liens des documents et l'arborescence d'`architecture.md` suivent ; `git mv` conserve l'historique. |
 | D-10 | 16/12/2026 | **Le réglage `foreign_keys` passe par le DSN**, jamais par un `PRAGMA` exécuté après l'ouverture. | Mesuré : sans pragma dans le DSN, **trois connexions sur quatre ont `foreign_keys = 0`**. Un `PRAGMA` ne vaut que pour la connexion qui l'a reçu, or `database/sql` tient un pool. Les 27 clés étrangères du schéma ne protégeaient donc rien dès que deux requêtes étaient en vol — le cas de l'interface web locale (D-02). Le piège est silencieux : en usage séquentiel une seule connexion sert et tout paraît correct. Le pilote rejoue les pragmas du DSN sur chaque nouvelle connexion. Recette : R-22. |
 | D-11 | 16/12/2026 | **Le schéma s'applique en une transaction.** | Un schéma appliqué à moitié n'a aucun sens : soit le projet est utilisable, soit il n'existe pas. Accessoirement SQLite n'a plus qu'une écriture synchrone à faire au lieu de 48 — **213 ms contre 12,5 ms**, mesuré le 16/12/2026. Le mode WAL, testé aussi, fait moins bien (70 ms seul, 23 ms combiné) et change la forme du fichier projet sans contrepartie. |
+| D-12 | 16/12/2026 | **Un test ne vaut que s'il échoue quand le code qu'il protège est cassé.** Le taux de couverture n'est pas un critère de recette : les garanties qui comptent sont éprouvées en cassant le code qui les porte. | Demandé par Tristan le 16/12 : « la couverture n'est pertinente que si les tests qui la couvrent sont pertinents ». Vérifié sur les deux paquets livrés — **3 tests sur 13 dans `internal/store`** et **1 garantie sur 27 dans `internal/nbt`** ne détectaient pas la panne qu'ils prétendaient couvrir, à couverture inchangée (86,7 % avant et après). Deux pièges à connaître pour refaire l'exercice : le cache de build de Go rend des verdicts faux si l'on n'impose pas `-a -count=1`, et une mutation qui « survit » n'a souvent simplement pas été appliquée — cinq de mes motifs sur vingt-sept étaient dans ce cas. |
 
 > Les décisions prises en cours de lot s'ajoutent ici, datées et justifiées.
 
