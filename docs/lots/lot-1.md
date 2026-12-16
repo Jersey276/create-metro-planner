@@ -40,7 +40,7 @@ le décodeur NBT** (F1), et **rien ne peut être écrit avant le fichier projet*
 
 | # | Fonctionnalité | Issue | Dépend de | État |
 | --- | --- | --- | --- | --- |
-| F1 | Décodeur NBT | [#4](https://github.com/Jersey276/create-metro-planner/issues/4) | — | **en revue** — [PR #20](https://github.com/Jersey276/create-metro-planner/pull/20) (15/12) |
+| F1 | Décodeur NBT | [#4](https://github.com/Jersey276/create-metro-planner/issues/4) | — | ✅ **livrée** — [PR #20](https://github.com/Jersey276/create-metro-planner/pull/20) fusionnée le 16/12 |
 | F2 | Détection des mods | [#5](https://github.com/Jersey276/create-metro-planner/issues/5) | F1 | à faire |
 | F3 | Fichier projet SQLite | [#6](https://github.com/Jersey276/create-metro-planner/issues/6) | — | à faire |
 | F4a | Extraction du réseau de voies | [#7](https://github.com/Jersey276/create-metro-planner/issues/7) | F1, F3 | à faire |
@@ -57,9 +57,12 @@ indépendantes : elles ne partagent ni fichier source, ni table de sortie.
 
 | Vague | En parallèle | Condition d'entrée |
 | --- | --- | --- |
-| 1 | **F1** · **F3** · **F8** | aucune (F8 : F3 seule) |
+| 1 | ~~**F1**~~ (livrée le 16/12) · **F3** · **F8** | aucune (F8 : F3 seule) |
 | 2 | **F2** · **F4a** · **F4b** · **F5** (groupes de gares) · **F6** | F1 et F3 livrées |
 | 3 | **F5** (temps mesurés) · **F7** | F4a et F4b livrées |
+
+> **État au 16/12** : F1 est livrée, **F3 est donc la seule porte vers la vague 2**.
+> F8 reste ouverte en vague 1 et ne dépend elle aussi que de F3.
 
 **F4b et F4a ne sont pas strictement séquentielles.** `extrait_train.graph_uuid`
 référence `extrait_rail_graph`, mais la colonne est *nullable* avec
@@ -217,4 +220,4 @@ dans le schéma, en commentaire, pour qu'une colonne vide ne passe pas pour un o
 | P-01 | `BlockEntityPos` est nul (`[0 0 0]`) sur **huit gares d'`Elderland` sur neuf**, renseigné sur les 113 gares de `Midway`. Cause non établie — hypothèse : chunk non chargé à la sauvegarde. Un repli sur `Edge[]/Pos` est prévu en F4a. | Au cours de F4a : vérifier que le repli donne une position exploitable, et décider si l'écart mérite d'être signalé à l'utilisateur. |
 | P-02 | L'extrait figé ne contient `region/` que pour `Elderland`. F6 ne peut donc pas être recettée sur `Midway`, dont les 113 gares couvrent 32 régions. | Au démarrage de F6 : soit enrichir l'extrait avec `tools/prune-region`, soit assumer que F6 n'est validée que sur la map de test et le noter. |
 | P-03 | `Read` ne reconnaît que gzip, et la borne de 64 Mio par tableau (D-07) est calibrée sur le NBT des `data/` : le plus gros tableau de `Midway` fait 13 336 entrées, soit 53 Ko. | Au cours de F6 : ajouter zlib et le format brut d'Anvil **dans `Read`**, pas dans les appelants, et vérifier si la borne tient sur des chunks de `region/`. |
-| P-04 | La PR #20 est rédigée en anglais, titre et corps, à la demande de Tristan, alors que le `CLAUDE.md` pose « Échanges et documents en français ». | À trancher : étendre la règle pour distinguer la langue du dépôt (PR, commits, issues) de celle des échanges et des documents, ou traiter #20 comme une exception ponctuelle. |
+| P-04 | La PR #20, **fusionnée le 16/12**, est rédigée en anglais, titre et corps, à la demande de Tristan, alors que le `CLAUDE.md` pose « Échanges et documents en français ». L'historique de `main` portera donc un titre de fusion anglais là où les commits sont en français. | À trancher **avant la PR de F3**, pour que les fonctionnalités suivantes ne tranchent pas au cas par cas : étendre la règle pour distinguer la langue du dépôt (PR, commits, issues) de celle des échanges et des documents, ou traiter #20 comme une exception ponctuelle. |
