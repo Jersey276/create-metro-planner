@@ -43,7 +43,7 @@ le décodeur NBT** (F1), et **rien ne peut être écrit avant le fichier projet*
 | F1 | Décodeur NBT | [#4](https://github.com/Jersey276/create-metro-planner/issues/4) | — | ✅ **livrée** — [PR #20](https://github.com/Jersey276/create-metro-planner/pull/20) fusionnée le 16/12 |
 | F2 | Détection des mods | [#5](https://github.com/Jersey276/create-metro-planner/issues/5) | F1 | 🟡 **en revue** — [PR #22](https://github.com/Jersey276/create-metro-planner/pull/22), R-05 et R-06 passés · revue de code et simplification passées le 17/12 (4 constats + 3 nettoyages appliqués) |
 | F3 | Fichier projet SQLite | [#6](https://github.com/Jersey276/create-metro-planner/issues/6) | — | ✅ **livrée** — [PR #21](https://github.com/Jersey276/create-metro-planner/pull/21) fusionnée le 16/12 |
-| F4a | Extraction du réseau de voies | [#7](https://github.com/Jersey276/create-metro-planner/issues/7) | F1, F3 | 🟡 **en revue** — [PR #23](https://github.com/Jersey276/create-metro-planner/pull/23), R-03 et R-04 passés · écarts E-09 et E-10 validés et appliqués · revue de code et simplification passées le 17/12 (unité demi-blocs corrigée, position de bloc des signaux ajoutée : D-18, D-19) |
+| F4a | Extraction du réseau de voies | [#7](https://github.com/Jersey276/create-metro-planner/issues/7) | F1, F3 | 🟡 **en revue** — [PR #23](https://github.com/Jersey276/create-metro-planner/pull/23), R-03 et R-04 passés · écarts E-09 et E-10 validés et appliqués · revue de code et simplification passées le 17/12 (unité demi-blocs corrigée, position de bloc des signaux ajoutée : D-18, D-19) · migré sur `reader.Extractor` le 17/12 (D-20) |
 | F4b | Extraction des trains | [#8](https://github.com/Jersey276/create-metro-planner/issues/8) | F1, F3 · F4a pour l'intégration | à faire |
 | F5 | Extraction Navigator | [#9](https://github.com/Jersey276/create-metro-planner/issues/9) | F1, F3 · F4b pour les temps mesurés | à faire |
 | F6 | Lecture des blocs du monde | [#10](https://github.com/Jersey276/create-metro-planner/issues/10) | F1, F3 | à faire |
@@ -87,6 +87,13 @@ référence `extrait_rail_graph`, mais la colonne est *nullable* avec
 `ON DELETE SET NULL` : le code de F4b s'écrit et se teste sans F4a, seule l'insertion
 d'un train rattaché à un graphe demande que les graphes existent. F4b peut donc démarrer
 dès la vague 2 si on accepte de finir son test d'intégration après F4a.
+
+**F4b suit le contrat posé par la migration du 17/12** (D-20) : elle expose un type
+qui implémente `reader.Extractor` et concatène dans `model.World`, sans agrégat
+intermédiaire, comme le fait désormais `tracks`. Les trains vivent dans le
+même `create_tracks.dat` que les voies (clé `Trains`), donc F4b lira le même fichier :
+la mutualisation de ce décodage est à regarder au câblage de l'orchestrateur, comme
+elle l'a été pour les sondes de F2.
 
 **F7 n'a aucune dépendance de schéma** envers les extracteurs : les tables `sync_*` ne
 référencent que des tables `sync_*`, conformément à l'invariant. Sa dépendance est
@@ -158,6 +165,8 @@ vérité des lignes). Elles ne sont pas redonnées ici ; voir
 
 | D-18 | 17/12/2026 | **Les positions du graphe sont converties de demi-blocs en blocs à la lecture, et les longueurs sont calculées avant la conversion.** `BlockEntityPos` et les `Tiles[].Pos`, qui sont de vrais `BlockPos` Minecraft, ne sont pas convertis. | Relevé par la revue de code de F4a, confirmé contre la source de Create : `TrackNodeLocation` fait `Math.round(x * 2)` sur X et Z, `floor(y) * 2` sur Y, et `getLocation()` redivise (`mc1.21.1/dev`). Vérifié sur les deux maps : le rapport entre le `BlockEntityPos` d'une gare et la position de son nœud vaut 2,00 sur les trois axes. Sans la conversion, le réseau de Midway mesurait **185 479 blocs au lieu de 92 740**, et les lots 5 et 6 auraient calculé des temps de parcours doubles. La longueur se calcule sur les demi-blocs bruts parce que **5 938 des 6 135 nœuds** de Midway ont une coordonnée impaire : convertir avant donnait 1,000 bloc au plus court tronçon, ce qu'une voie de Create ne mesure pas — il vaut 0,5. |
 | D-19 | 17/12/2026 | **Un signal porte deux positions** : `block_*` le point sur la voie, `tile_*` le bloc `create:track_signal` réellement posé (`Tiles1`/`Tiles2`). | Relevé par la revue de code de F4a. Les deux diffèrent de 4 à 12 blocs — un signal se pose à côté du rail qu'il protège — et **12 des 264 tuiles** de Midway tombent dans une autre région que leur point de voie : le lot 6 aurait ouvert le mauvais fichier `.mca`. Ajouter la colonne plutôt que remplacer `block_*` parce que les deux positions sont réelles et répondent à deux questions différentes. `tile_*` est nullable : Elderland écrit toutes ses tuiles à `[0 0 0]`, le même défaut que les `BlockEntityPos` de ses gares (P-01), et 8 des 227 signaux de Midway aussi. |
+
+| D-20 | 17/12/2026 | **Chaque extracteur implémente `reader.Extractor` et remplit `model.World`**, au lieu de rendre un agrégat à lui. `World.Dimensions` passe de `map[int]string` à `[]model.Dimension`, et `World` gagne `SignalBlocks`. | F4a rendait un `*tracks.Network` de six champs que `model.World` nommait déjà. Laissé tel quel, F4b, F5 et F6 auraient fait pareil, et l'orchestrateur aurait eu besoin d'une fonction de recopie par fonctionnalité. `tracks` étant encore le seul extracteur, la migration coûte un paquet aujourd'hui contre quatre plus tard. La tranche l'emporte sur la map parce que l'index d'une dimension **est** sa position dans la palette du fichier : une map laissait croire que les deux pouvaient diverger. Aucun appelant ne lisait la map. `parse` monte le réseau dans un tampon puis le verse d'un bloc, pour qu'un fichier à moitié lu ne laisse rien derrière lui, et concatène au lieu d'affecter, plusieurs extracteurs remplissant le même `World`. |
 
 > Les décisions prises en cours de lot s'ajoutent ici, datées et justifiées.
 
