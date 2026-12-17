@@ -9,6 +9,7 @@ import (
 
 	"github.com/Jersey276/create-metro-planner/internal/model"
 	"github.com/Jersey276/create-metro-planner/internal/nbt"
+	"github.com/Jersey276/create-metro-planner/internal/reader"
 )
 
 // saveDir returns the frozen extract of a map, or skips.
@@ -34,11 +35,11 @@ var networks sync.Map // nom de map -> *sync.Once + résultat
 
 type cachedNetwork struct {
 	once sync.Once
-	net  *Network
+	net  *model.World
 	err  error
 }
 
-func network(t *testing.T, name string) *Network {
+func network(t *testing.T, name string) *model.World {
 	t.Helper()
 	dir := saveDir(t, name)
 	v, _ := networks.LoadOrStore(name, &cachedNetwork{})
@@ -75,7 +76,7 @@ func TestReadMidway(t *testing.T) {
 
 type counts struct{ dimensions, graphs, stations, edges, signals, blocks int }
 
-func assertCounts(t *testing.T, n *Network, want counts) {
+func assertCounts(t *testing.T, n *model.World, want counts) {
 	t.Helper()
 	got := counts{
 		dimensions: len(n.Dimensions), graphs: len(n.Graphs), stations: len(n.Stations),
@@ -434,7 +435,7 @@ func TestReadFailsOnGraphWithoutID(t *testing.T) {
 			nbt.Compound{"Color": int32(1)}, // pas d'Id
 		},
 	}
-	if _, err := parse(root); err == nil {
+	if err := parse(root, &model.World{}); err == nil {
 		t.Fatal("aucune erreur sur un graphe sans identifiant")
 	}
 }
@@ -444,12 +445,9 @@ func TestReadFailsOnGraphWithoutID(t *testing.T) {
 // (F2) le signale déjà comme « déclaré » — mais le réseau doit être vide, pas
 // nul, pour que l'appelant puisse le parcourir sans précaution.
 func TestParseAcceptsEmptyNetwork(t *testing.T) {
-	n, err := parse(nbt.Compound{})
-	if err != nil {
+	var n model.World
+	if err := parse(nbt.Compound{}, &n); err != nil {
 		t.Fatalf("parse : %v", err)
-	}
-	if n == nil {
-		t.Fatal("réseau nul")
 	}
 	if len(n.Graphs) != 0 || len(n.Edges) != 0 || len(n.Stations) != 0 {
 		t.Errorf("réseau non vide : %+v", n)
@@ -462,7 +460,7 @@ func TestParseAcceptsEmptyNetwork(t *testing.T) {
 // complet.
 func TestReadFailsOnMalformedGraph(t *testing.T) {
 	root := nbt.Compound{keyGraphs: []any{"pas un compound"}}
-	if _, err := parse(root); err == nil {
+	if err := parse(root, &model.World{}); err == nil {
 		t.Fatal("aucune erreur sur une entrée de graphe mal formée")
 	}
 }
@@ -721,5 +719,71 @@ func TestSignalTileAtOriginIsRejected(t *testing.T) {
 		if isOrigin(s.BlockPos) {
 			t.Errorf("signal %s : BlockPos vaut l'origine, la position de voie devait rester", s.UUID)
 		}
+	}
+}
+
+// L'extracteur respecte le contrat du module : c'est ce qui permet à
+// l'orchestrateur de l'appeler comme les autres, sans recopie intermédiaire.
+func TestExtractorSatisfiesTheContract(t *testing.T) {
+	var _ reader.Extractor = Extractor{}
+
+	// Les voies sont du Create nu : aucun mod requis, donc toujours appelable.
+	if got := (Extractor{}).RequiredMod(); got != "" {
+		t.Errorf("RequiredMod = %q, attendu vide : les voies ne dépendent d'aucun mod", got)
+	}
+}
+
+// Plusieurs extracteurs remplissent le même World : celui-ci doit ajouter aux
+// tranches, jamais les remplacer. Une affectation ferait disparaître sans bruit
+// ce que F4b, F5 ou F6 y auront déjà mis.
+func TestExtractAppendsInsteadOfReplacing(t *testing.T) {
+	dir := saveDir(t, "elderland")
+
+	// Un World déjà peuplé par un autre extracteur.
+	dst := model.World{
+		Graphs:   []model.RailGraph{{UUID: "graphe-d-un-autre-extracteur"}},
+		Stations: []model.Station{{UUID: "gare-d-un-autre-extracteur"}},
+		Trains:   []model.Train{{UUID: "train-de-F4b"}},
+	}
+	if err := (Extractor{}).Extract(&reader.Save{Path: dir}, &dst); err != nil {
+		t.Fatalf("Extract : %v", err)
+	}
+
+	if dst.Graphs[0].UUID != "graphe-d-un-autre-extracteur" {
+		t.Error("le graphe préexistant a été écrasé")
+	}
+	if dst.Stations[0].UUID != "gare-d-un-autre-extracteur" {
+		t.Error("la gare préexistante a été écrasée")
+	}
+	// Un champ qu'il ne touche pas ne doit pas bouger non plus.
+	if len(dst.Trains) != 1 {
+		t.Errorf("trains = %d, attendu 1 : l'extracteur des voies ne touche pas aux trains", len(dst.Trains))
+	}
+	// Et il a bien ajouté les siens par-dessus : 2 graphes sur Elderland.
+	if len(dst.Graphs) != 1+2 {
+		t.Errorf("graphes = %d, attendu 3 (1 préexistant + 2 d'Elderland)", len(dst.Graphs))
+	}
+}
+
+// Une lecture qui échoue ne doit rien laisser dans le World : l'appelant qui
+// ignore l'erreur travaillerait sinon sur un réseau à moitié rempli, sans
+// moyen de le savoir.
+func TestFailedParseLeavesTheWorldUntouched(t *testing.T) {
+	// Deux graphes, le second sans Id : le premier est lu avant l'échec.
+	root := nbt.Compound{
+		keyGraphs: []any{
+			nbt.Compound{"Id": intArray4(1, 2, 3, 4), "Color": int32(1)},
+			nbt.Compound{"Color": int32(2)}, // pas d'Id
+		},
+	}
+	var w model.World
+	if err := parse(root, &w); err == nil {
+		t.Fatal("aucune erreur sur un graphe sans identifiant")
+	}
+	if len(w.Graphs) != 0 {
+		t.Errorf("graphes = %d après échec, attendu 0 : la lecture partielle a fuité", len(w.Graphs))
+	}
+	if len(w.Dimensions) != 0 {
+		t.Errorf("dimensions = %d après échec, attendu 0", len(w.Dimensions))
 	}
 }

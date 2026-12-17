@@ -6,6 +6,7 @@ import (
 
 	"github.com/Jersey276/create-metro-planner/internal/model"
 	"github.com/Jersey276/create-metro-planner/internal/nbt"
+	"github.com/Jersey276/create-metro-planner/internal/reader"
 )
 
 // Les clés de create_tracks.dat, relevées sur les deux maps le 16/12/2026.
@@ -21,67 +22,91 @@ const (
 	pointSignal  = "create:signal"
 )
 
-// Network is everything create_tracks.dat holds about the rail network.
+// Extractor reads the rail network of a save into the model.
+//
+// Il implémente reader.Extractor plutôt que de rendre un agrégat à lui : le
+// contrat du module veut que chaque extracteur remplisse model.World, et un
+// type intermédiaire par extracteur obligerait l'orchestrateur à écrire une
+// fonction de recopie par fonctionnalité (F4a, F4b, F5, F6).
 //
 // Les trains sont dans le même fichier (clé Trains) mais relèvent de F4b : les
 // lire ici mêlerait deux découpages et ferait grossir le même extracteur.
-type Network struct {
-	Dimensions   []model.Dimension
-	Graphs       []model.RailGraph
-	Stations     []model.Station
-	Edges        []model.TrackEdge
-	Signals      []model.Signal
-	SignalBlocks []model.SignalBlock
-}
+type Extractor struct{}
 
-// Read extracts the rail network from a save.
+// RequiredMod returns "" : les voies sont du Create nu, toujours disponible.
+func (Extractor) RequiredMod() string { return "" }
+
+// Extract fills dst with the rail network. La sauvegarde n'est jamais écrite.
 //
-// La sauvegarde est ouverte en lecture seule, comme tout internal/reader.
-func Read(savePath string) (*Network, error) {
-	root, err := nbt.ReadDatFile(filepath.Join(savePath, "data", "create_tracks.dat"))
+// Les tranches sont concaténées et non remplacées : l'orchestrateur appelle
+// plusieurs extracteurs sur le même World, et écraser ferait perdre ce qu'un
+// autre y a déjà mis.
+func (Extractor) Extract(s *reader.Save, dst *model.World) error {
+	root, err := nbt.ReadDatFile(filepath.Join(s.Path, "data", "create_tracks.dat"))
 	if err != nil {
-		return nil, fmt.Errorf("tracks: %w", err)
+		return fmt.Errorf("tracks: %w", err)
 	}
-	return parse(root)
+	return parse(root, dst)
 }
 
-// parse builds the network from the decoded file.
+// Read extracts the rail network of a save into a fresh World.
 //
-// Séparé de Read pour que les tests éprouvent la lecture du NBT sans fabriquer
-// un fichier sur disque à chaque cas.
-func parse(root nbt.Compound) (*Network, error) {
-	n := &Network{Dimensions: parseDimensions(root)}
-
-	graphs := nbt.ListOrEmpty(root, keyGraphs)
-	if len(graphs) == 0 {
-		// Un fichier sans graphe se décode très bien : c'est l'état d'une map
-		// où aucune voie n'a été posée. Ce n'est pas une erreur de lecture, et
-		// la détection des mods (F2) le signale déjà comme « déclaré ».
-		return n, nil
+// Raccourci pour les appelants qui n'ont qu'un extracteur à lancer — les tests,
+// surtout. L'orchestrateur, lui, passe par Extractor.
+func Read(savePath string) (*model.World, error) {
+	var w model.World
+	if err := (Extractor{}).Extract(&reader.Save{Path: savePath}, &w); err != nil {
+		return nil, err
 	}
+	return &w, nil
+}
 
-	for i, gv := range graphs {
+// parse fills dst from the decoded file.
+//
+// Séparé d'Extract pour que les tests éprouvent la lecture du NBT sans
+// fabriquer un fichier sur disque à chaque cas.
+//
+// Le réseau est monté dans un tampon local puis versé dans dst d'un bloc : un
+// fichier à moitié lu ne doit rien laisser derrière lui, sinon l'appelant qui
+// ignore l'erreur travaille sur un World à moitié rempli sans le savoir.
+func parse(root nbt.Compound, dst *model.World) error {
+	var w model.World
+	w.Dimensions = parseDimensions(root)
+
+	// Une liste vide ne fait pas entrer dans la boucle, et c'est voulu : un
+	// fichier sans graphe se décode très bien, c'est l'état d'une map où aucune
+	// voie n'a été posée. Ce n'est pas une erreur de lecture, et la détection
+	// des mods (F2) le signale déjà comme « déclaré ».
+	for i, gv := range nbt.ListOrEmpty(root, keyGraphs) {
 		g, ok := gv.(nbt.Compound)
 		if !ok {
-			return nil, fmt.Errorf("tracks: %s[%d] n'est pas un compound", keyGraphs, i)
+			return fmt.Errorf("tracks: %s[%d] n'est pas un compound", keyGraphs, i)
 		}
 		uuid, err := nbt.GetUUID(g, "Id")
 		if err != nil {
-			return nil, fmt.Errorf("tracks: %s[%d]/Id : %w", keyGraphs, i, err)
+			return fmt.Errorf("tracks: %s[%d]/Id : %w", keyGraphs, i, err)
 		}
-		n.Graphs = append(n.Graphs, model.RailGraph{
+		w.Graphs = append(w.Graphs, model.RailGraph{
 			UUID: uuid,
 			// La couleur est facultative : un graphe sans couleur reste un
 			// graphe valide, et refuser l'entrée perdrait toutes ses voies.
 			Color: int(nbt.GetIntOr(g, 0, "Color")),
 		})
-		n.Stations = append(n.Stations, parseStations(g, uuid)...)
-		n.Signals = append(n.Signals, parseSignals(g, uuid)...)
-		n.Edges = append(n.Edges, parseEdges(g, uuid)...)
+		w.Stations = append(w.Stations, parseStations(g, uuid)...)
+		w.Signals = append(w.Signals, parseSignals(g, uuid)...)
+		w.Edges = append(w.Edges, parseEdges(g, uuid)...)
 	}
+	w.SignalBlocks = parseSignalBlocks(root)
 
-	n.SignalBlocks = parseSignalBlocks(root)
-	return n, nil
+	// Concaténer et non affecter : plusieurs extracteurs remplissent le même
+	// World, et une affectation écraserait ce qu'un autre y a déjà mis.
+	dst.Dimensions = append(dst.Dimensions, w.Dimensions...)
+	dst.Graphs = append(dst.Graphs, w.Graphs...)
+	dst.Stations = append(dst.Stations, w.Stations...)
+	dst.Signals = append(dst.Signals, w.Signals...)
+	dst.Edges = append(dst.Edges, w.Edges...)
+	dst.SignalBlocks = append(dst.SignalBlocks, w.SignalBlocks...)
+	return nil
 }
 
 // parseDimensions reads the dimension palette.
@@ -100,6 +125,11 @@ func parseDimensions(root nbt.Compound) []model.Dimension {
 		if err != nil {
 			continue
 		}
+		// Idx est la position dans le fichier, pas le rang dans la tranche :
+		// une entrée sautée laisse un trou, et renuméroter décalerait toutes les
+		// suivantes. Les positions référencent l'index du fichier, donc un
+		// décalage les ferait pointer vers la mauvaise dimension — et la clé
+		// étrangère extrait_position.dimension_idx ne retrouverait plus sa ligne.
 		dims = append(dims, model.Dimension{Idx: i, Name: name})
 	}
 	return dims
