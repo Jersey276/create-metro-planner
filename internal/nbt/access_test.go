@@ -215,6 +215,9 @@ func TestFallbackAccessors(t *testing.T) {
 	if v := GetBoolOr(c, false, "actif"); !v {
 		t.Error("GetBoolOr = false, attendu true")
 	}
+	if v := GetUUIDOr(c, "", "uuid"); v != "b1f78010-7afa-4960-9a18-e97e34565532" {
+		t.Errorf("GetUUIDOr = %q, attendu la valeur lue", v)
+	}
 	if v := ListOrEmpty(c, "liste"); len(v) != 2 {
 		t.Errorf("ListOrEmpty = %d éléments, attendu 2", len(v))
 	}
@@ -232,10 +235,23 @@ func TestFallbackAccessors(t *testing.T) {
 	if v := GetBoolOr(c, true, "absent"); !v {
 		t.Error("GetBoolOr(absent) = false, attendu le repli true")
 	}
+	// Un identifiant absent est le cas normal : extrait_train.graph_uuid est
+	// nullable parce qu'un train sur 38 ne déclare aucun graphe sur Midway.
+	if v := GetUUIDOr(c, "", "absent"); v != "" {
+		t.Errorf("GetUUIDOr(absent) = %q, attendu le repli vide", v)
+	}
 
 	// Mauvais type : le repli s'applique aussi, sans panique.
 	if v := GetStringOr(c, "défaut", "entier"); v != "défaut" {
 		t.Errorf("GetStringOr(mauvais type) = %q, attendu le repli", v)
+	}
+	if v := GetUUIDOr(c, "", "entier"); v != "" {
+		t.Errorf("GetUUIDOr(mauvais type) = %q, attendu le repli vide", v)
+	}
+	// Un tableau de la mauvaise taille passe GetIntArray mais pas UUIDFromInts :
+	// c'est la seconde branche de repli, distincte de l'absence.
+	if v := GetUUIDOr(Compound{"court": []int32{1, 2}}, "", "court"); v != "" {
+		t.Errorf("GetUUIDOr(tableau court) = %q, attendu le repli vide", v)
 	}
 
 	// Une liste absente se parcourt comme une liste vide, pas comme nil : les

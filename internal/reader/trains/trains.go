@@ -3,6 +3,7 @@ package trains
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 
 	"github.com/Jersey276/create-metro-planner/internal/model"
 	"github.com/Jersey276/create-metro-planner/internal/nbt"
@@ -96,21 +97,28 @@ func parse(root nbt.Compound, dst *model.World) error {
 // parseTrain builds one train and its carriages.
 func parseTrain(t nbt.Compound, uuid string) model.Train {
 	carriages := parseCarriages(t)
-	train := model.Train{
+	gaps := carriageGaps(t)
+	pickup, hasPickup := pickupType(t)
+	return model.Train{
 		UUID: uuid,
 		Name: trainName(t),
 		// Le graphe est facultatif : un train sur 38 n'en déclare aucun sur
 		// Midway, et la colonne extrait_train.graph_uuid est nullable avec
 		// ON DELETE SET NULL pour cette raison.
-		GraphUUID:   uuidOr(t, "Graph"),
-		Backwards:   nbt.GetIntOr(t, 0, "Backwards") != 0,
-		DoubleEnded: nbt.GetIntOr(t, 0, "DoubleEnded") != 0,
-		IsHandcar:   nbt.GetIntOr(t, 0, "IsHandcar") != 0,
+		GraphUUID:   nbt.GetUUIDOr(t, "", "Graph"),
+		Backwards:   nbt.GetBoolOr(t, false, "Backwards"),
+		DoubleEnded: nbt.GetBoolOr(t, false, "DoubleEnded"),
+		IsHandcar:   nbt.GetBoolOr(t, false, "IsHandcar"),
 		Carriages:   carriages,
+		AutoDriven: slices.ContainsFunc(carriages, func(c model.Carriage) bool {
+			return c.HasControls
+		}),
+		// L'espacement est celui ENTRE les wagons ; la longueur y ajoute leurs
+		// empattements. Les deux se lisent de sources différentes, d'où les
+		// deux arguments.
+		CarriageSpacing: averageSpacing(gaps),
+		Length:          totalLength(carriages, gaps),
+		Electric:        electrification(carriages, hasPickup),
+		PickupType:      pickup,
 	}
-	train.AutoDriven = hasConductor(carriages)
-	train.CarriageSpacing = averageSpacing(carriages)
-	train.Length = totalLength(carriages)
-	train.Electric, train.PickupType = electrification(t)
-	return train
 }

@@ -218,13 +218,36 @@ func TestTrainWithoutGraphIsKept(t *testing.T) {
 	}
 }
 
-// Le champ CarriageSpacing du train est VIDE sur les 41 trains des deux maps :
-// l'espacement réel est porté par chaque wagon. S'y fier rendrait 0 partout.
-func TestSpacingComesFromCarriagesNotTheTrain(t *testing.T) {
+// Un train d'un seul wagon n'a aucun écart — il n'y a rien entre quoi mesurer —
+// mais il a bien une longueur, celle de son empattement. Midway en a quatre.
+// Exiger un espacement non nul partout ferait échouer la lecture sur eux.
+func TestSingleCarriageTrainHasNoGapButHasLength(t *testing.T) {
+	w := world(t, "midway")
+	alone := 0
+	for _, tr := range w.Trains {
+		if len(tr.Carriages) != 1 {
+			continue
+		}
+		alone++
+		if tr.CarriageSpacing != 0 {
+			t.Errorf("train %q d'un wagon : espacement = %.2f, attendu 0", tr.Name, tr.CarriageSpacing)
+		}
+		if tr.Length != tr.Carriages[0].Wheelbase {
+			t.Errorf("train %q d'un wagon : longueur = %.0f, attendu son empattement %.0f",
+				tr.Name, tr.Length, tr.Carriages[0].Wheelbase)
+		}
+	}
+	if alone != 4 {
+		t.Errorf("trains d'un seul wagon = %d, attendu 4", alone)
+	}
+}
+
+// Tout train de plus d'un wagon a, lui, un espacement et une longueur non nuls.
+func TestMultiCarriageTrainsHaveSpacingAndLength(t *testing.T) {
 	for _, save := range []string{"elderland", "midway"} {
 		w := world(t, save)
 		for _, tr := range w.Trains {
-			if len(tr.Carriages) == 0 {
+			if len(tr.Carriages) < 2 {
 				continue
 			}
 			if tr.CarriageSpacing == 0 {
@@ -386,35 +409,150 @@ func TestControlsAreReadFromBothEnds(t *testing.T) {
 	}
 }
 
-// L'espacement est une moyenne, et non la valeur du premier wagon : un train
-// peut mêler des wagons d'espacements différents. Relevé le 17/12/2026 — le
-// premier train d'Elderland a trois wagons d'espacements 13, 14 et 17.
-func TestSpacingIsAveragedOverCarriages(t *testing.T) {
-	w := world(t, "elderland")
-	mixed := 0
+// L'espacement est l'écart ENTRE les wagons, lu dans le TAG_Int_Array
+// CarriageSpacing, et non l'empattement d'un wagon.
+//
+// Le champ avait d'abord été cru vide : il était lu avec un accesseur de
+// TAG_List, qui rend son défaut sans rien signaler sur un TAG_Int_Array.
+// L'espacement stocké valait alors la moyenne des empattements — 9,33 là où la
+// vérité est 3 — et la longueur des trains perdait tous les attelages.
+func TestSpacingIsTheGapBetweenCarriages(t *testing.T) {
+	for _, save := range []string{"elderland", "midway"} {
+		w := world(t, save)
+		for _, tr := range w.Trains {
+			if len(tr.Carriages) < 2 {
+				continue
+			}
+			// Les écarts relevés valent 3 à 5 sur les deux maps, les
+			// empattements 5 à 17 : confondre les deux se voit tout de suite.
+			if tr.CarriageSpacing < 2 || tr.CarriageSpacing > 6 {
+				t.Errorf("%s : train %q a un espacement de %.2f, hors de la plage relevée 3 à 5",
+					save, tr.Name, tr.CarriageSpacing)
+			}
+			// Et il ne doit surtout pas valoir la moyenne des empattements.
+			var wheelbase float64
+			for _, c := range tr.Carriages {
+				wheelbase += c.Wheelbase
+			}
+			if mean := wheelbase / float64(len(tr.Carriages)); tr.CarriageSpacing == mean {
+				t.Errorf("%s : train %q — espacement = %.2f, soit la moyenne des empattements",
+					save, tr.Name, tr.CarriageSpacing)
+			}
+		}
+	}
+}
+
+// La longueur d'un train est la somme des empattements ET des écarts entre
+// wagons. Oublier les écarts sort 56 blocs pour un train de 6 wagons de Midway
+// qui en mesure 71 — une sous-estimation de 21 %, directement répercutée sur
+// les temps de parcours des lots 5 et 6.
+func TestTrainLengthIncludesTheGaps(t *testing.T) {
+	w := world(t, "midway")
+	checked := 0
 	for _, tr := range w.Trains {
 		if len(tr.Carriages) < 2 {
 			continue
 		}
-		first := tr.Carriages[0].Length
-		differs := false
-		for _, c := range tr.Carriages[1:] {
-			if c.Length != first {
-				differs = true
-				break
+		var wheelbase float64
+		for _, c := range tr.Carriages {
+			wheelbase += c.Wheelbase
+		}
+		if tr.Length <= wheelbase {
+			t.Errorf("train %q : longueur = %.0f pour %.0f d'empattements — les écarts manquent",
+				tr.Name, tr.Length, wheelbase)
+		}
+		checked++
+	}
+	if checked == 0 {
+		t.Fatal("aucun train de plus d'un wagon : le test ne vérifie rien")
+	}
+}
+
+// CarriageSpacing porte N−1 écarts pour N wagons : c'est ce qui fait de lui
+// l'écart entre wagons et non une mesure par wagon. L'invariant tient sur les
+// 41 trains des deux maps, vérifié le 17/12/2026.
+func TestGapCountIsOneLessThanCarriages(t *testing.T) {
+	for _, save := range []string{"elderland", "midway"} {
+		root, err := nbt.ReadDatFile(filepath.Join(saveDir(t, save), "data", "create_tracks.dat"))
+		if err != nil {
+			t.Fatalf("lecture : %v", err)
+		}
+		checked := 0
+		for _, tv := range nbt.ListOrEmpty(root, keyTrains) {
+			tr, ok := tv.(nbt.Compound)
+			if !ok {
+				continue
 			}
+			cars := len(nbt.ListOrEmpty(tr, keyCarriages))
+			if cars == 0 {
+				continue
+			}
+			if got := len(carriageGaps(tr)); got != cars-1 {
+				t.Errorf("%s : %d wagons mais %d écarts, attendu %d", save, cars, got, cars-1)
+			}
+			checked++
 		}
-		if !differs {
-			continue
-		}
-		mixed++
-		// La moyenne d'un train panaché ne peut pas valoir son premier wagon.
-		if tr.CarriageSpacing == first {
-			t.Errorf("train %q : espacement = %.2f, soit la valeur du premier wagon et non la moyenne",
-				tr.Name, tr.CarriageSpacing)
+		if checked == 0 {
+			t.Fatalf("%s : aucun train lu, le test ne vérifie rien", save)
 		}
 	}
-	if mixed == 0 {
-		t.Fatal("aucun train aux wagons d'espacements différents : le test ne vérifie rien")
+}
+
+// Le pantographe et le TypeID inconnu ne sont posés sur aucune des deux maps :
+// seul un compound forgé les exerce. Ces deux branches portent des règles que la
+// planification doit tenir — la caténaire est la contrainte la plus forte sur
+// l'infrastructure, et un capteur non reconnu reste un capteur.
+func TestPickupTypeRules(t *testing.T) {
+	carriage := func(typeIDs ...string) nbt.Compound {
+		pantographs := make([]any, 0, len(typeIDs))
+		for _, id := range typeIDs {
+			pantographs = append(pantographs, nbt.Compound{"TypeID": id})
+		}
+		return nbt.Compound{"CEEPantographs": pantographs}
+	}
+	train := func(carriages ...nbt.Compound) nbt.Compound {
+		list := make([]any, 0, len(carriages))
+		for _, c := range carriages {
+			list = append(list, c)
+		}
+		return nbt.Compound{"Carriages": list}
+	}
+
+	const shoe = "electroenergetics:rail_contact_shoe"
+	const pantograph = "electroenergetics:pantograph"
+
+	cases := []struct {
+		name  string
+		train nbt.Compound
+		want  model.PickupType
+		any   bool
+	}{
+		{"aucun capteur", train(carriage()), "", false},
+		{"patin seul", train(carriage(shoe)), model.PickupShoe, true},
+		{"pantographe seul", train(carriage(pantograph)), model.PickupPantograph, true},
+		// Le pantographe l'emporte quel que soit l'ordre des wagons : sans cette
+		// règle, le résultat dépendrait de la place du wagon dans la rame.
+		{"patin puis pantographe", train(carriage(shoe), carriage(pantograph)), model.PickupPantograph, true},
+		{"pantographe puis patin", train(carriage(pantograph), carriage(shoe)), model.PickupPantograph, true},
+		// Un type que le mod ajouterait plus tard : pas de type de captage, mais
+		// le train capte bien du courant et reste électrifié.
+		{"type inconnu", train(carriage("electroenergetics:futur")), "", true},
+		{"inconnu puis patin", train(carriage("electroenergetics:futur", shoe)), model.PickupShoe, true},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, any := pickupType(c.train)
+			if got != c.want {
+				t.Errorf("pickupType = %q, attendu %q", got, c.want)
+			}
+			if any != c.any {
+				t.Errorf("présence de capteur = %v, attendu %v", any, c.any)
+			}
+			// Un capteur suffit à l'électrification, sans aucun moteur.
+			if electrification(nil, any) != c.any {
+				t.Errorf("electrification(sans moteur, %v) = %v", any, !c.any)
+			}
+		})
 	}
 }
