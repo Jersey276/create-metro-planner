@@ -1,8 +1,10 @@
 package tracks
 
 import (
+	"math"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/Jersey276/create-metro-planner/internal/model"
@@ -19,15 +21,41 @@ func saveDir(t *testing.T, name string) string {
 	return dir
 }
 
+// network reads a map once per run and serves the same result to every test.
+//
+// Treize tests lisaient chacun la même sauvegarde, soit treize décodages d'un
+// fichier de 1,4 Mio : à eux seuls, environ 4 secondes des 7 que durait le
+// paquet. Aucun test n'écrit dans le réseau qu'il reçoit.
+//
+// Read lui-même reste appelé directement par les tests qui éprouvent l'accès au
+// disque (TestReadNeverModifiesTheSave, TestReadFailsWithoutFile) : ceux-là ne
+// doivent surtout pas voir un résultat mémoïsé.
+var networks sync.Map // nom de map -> *sync.Once + résultat
+
+type cachedNetwork struct {
+	once sync.Once
+	net  *Network
+	err  error
+}
+
+func network(t *testing.T, name string) *Network {
+	t.Helper()
+	dir := saveDir(t, name)
+	v, _ := networks.LoadOrStore(name, &cachedNetwork{})
+	c := v.(*cachedNetwork)
+	c.once.Do(func() { c.net, c.err = Read(dir) })
+	if c.err != nil {
+		t.Fatalf("Read(%s) : %v", name, c.err)
+	}
+	return c.net
+}
+
 // R-03 : la petite map se lit entièrement. Les volumes sont ceux relevés le
 // 16/12/2026 ; les figer fait de ce test le garde-fou de toute régression
 // silencieuse de l'extraction — un extracteur qui perdrait un graphe ou une
 // catégorie de points le dirait ici.
 func TestReadElderland(t *testing.T) {
-	n, err := Read(saveDir(t, "elderland"))
-	if err != nil {
-		t.Fatalf("Read : %v", err)
-	}
+	n := network(t, "elderland")
 	assertCounts(t, n, counts{
 		dimensions: 1, graphs: 2, stations: 9, signals: 18, blocks: 61,
 		// 1 062 connexions, soit 531 tronçons après dédoublonnage.
@@ -37,10 +65,7 @@ func TestReadElderland(t *testing.T) {
 
 // R-04 : la grande map (1,45 Mo) se lit sans erreur ni saturation mémoire.
 func TestReadMidway(t *testing.T) {
-	n, err := Read(saveDir(t, "midway"))
-	if err != nil {
-		t.Fatalf("Read : %v", err)
-	}
+	n := network(t, "midway")
 	assertCounts(t, n, counts{
 		dimensions: 1, graphs: 22, stations: 113, signals: 227, blocks: 3334,
 		// 12 346 connexions, soit 6 173 tronçons après dédoublonnage.
@@ -71,10 +96,7 @@ func assertCounts(t *testing.T, n *Network, want counts) {
 func TestEdgesAreNotCountedTwice(t *testing.T) {
 	for _, m := range []string{"elderland", "midway"} {
 		t.Run(m, func(t *testing.T) {
-			n, err := Read(saveDir(t, m))
-			if err != nil {
-				t.Fatalf("Read : %v", err)
-			}
+			n := network(t, m)
 			seen := map[edgeKey]model.TrackEdge{}
 			for _, e := range n.Edges {
 				k := newEdgeKey(e.From, e.To)
@@ -96,10 +118,7 @@ func TestEdgesAreNotCountedTwice(t *testing.T) {
 // seraient situées à l'origine du monde — et comme [0 0 0] est une position
 // valide, rien ne signalerait l'erreur.
 func TestStationPositionFallsBackToEdge(t *testing.T) {
-	n, err := Read(saveDir(t, "elderland"))
-	if err != nil {
-		t.Fatalf("Read : %v", err)
-	}
+	n := network(t, "elderland")
 	if len(n.Stations) == 0 {
 		t.Fatal("aucune gare : le test ne vérifie rien")
 	}
@@ -231,29 +250,29 @@ func TestSignalGroupPrefersActiveGroup(t *testing.T) {
 // l'index du nœud visé : sans la résolution, chaque tronçon n'aurait qu'un bout
 // et sa longueur serait la distance à l'origine du monde.
 func TestEdgesHaveBothEnds(t *testing.T) {
-	n, err := Read(saveDir(t, "midway"))
-	if err != nil {
-		t.Fatalf("Read : %v", err)
-	}
+	n := network(t, "midway")
+	// La longueur et non l'égalité des positions : celles-ci sont arrondies au
+	// bloc, donc deux nœuds distants d'un demi-bloc sont égaux une fois
+	// convertis alors que le tronçon qui les relie mesure bien 0,5. La longueur
+	// est calculée avant l'arrondi, c'est donc elle qui dit si l'extrémité a été
+	// résolue : non résolue, elle vaudrait la distance à l'origine du monde.
+	zero := 0
 	for _, e := range n.Edges {
-		if e.From == e.To {
-			t.Errorf("tronçon de longueur nulle en %v : l'extrémité n'a pas été résolue", e.From)
-			break
-		}
 		if e.Length == 0 {
-			t.Errorf("tronçon %v→%v de longueur nulle", e.From, e.To)
-			break
+			zero++
 		}
+	}
+	// Compter plutôt que s'arrêter au premier : un seul tronçon nul et la
+	// moitié du réseau ne se soignent pas de la même façon.
+	if zero != 0 {
+		t.Errorf("%d tronçons de longueur nulle sur %d : des extrémités n'ont pas été résolues", zero, len(n.Edges))
 	}
 }
 
 // Les matériaux sont relevés : c'est d'eux que se déduit l'écartement (L-05), et
 // c'est aussi la seule trace de Steam 'n' Rails (F2).
 func TestEdgesCarryMaterial(t *testing.T) {
-	n, err := Read(saveDir(t, "midway"))
-	if err != nil {
-		t.Fatalf("Read : %v", err)
-	}
+	n := network(t, "midway")
 	found := map[string]int{}
 	for _, e := range n.Edges {
 		found[e.Material]++
@@ -272,10 +291,7 @@ func TestEdgesCarryMaterial(t *testing.T) {
 // n'en déclarent pas. Un rattachement perdu rendrait la table inexploitable :
 // extrait_track_edge.graph_uuid est NOT NULL dans le schéma.
 func TestEveryEdgeBelongsToAGraph(t *testing.T) {
-	n, err := Read(saveDir(t, "midway"))
-	if err != nil {
-		t.Fatalf("Read : %v", err)
-	}
+	n := network(t, "midway")
 	known := map[string]bool{}
 	for _, g := range n.Graphs {
 		known[g.UUID] = true
@@ -302,10 +318,7 @@ func TestEveryEdgeBelongsToAGraph(t *testing.T) {
 // cantons), mais c'est au code de le garantir — un UUID mal décodé produirait
 // des collisions que seul un INSERT révélerait, trop tard.
 func TestIdentifiersAreUnique(t *testing.T) {
-	n, err := Read(saveDir(t, "midway"))
-	if err != nil {
-		t.Fatalf("Read : %v", err)
-	}
+	n := network(t, "midway")
 	uniq := func(what string, ids []string) {
 		t.Helper()
 		seen := map[string]bool{}
@@ -346,10 +359,7 @@ func TestIdentifiersAreUnique(t *testing.T) {
 // index. La lire dans l'ordre du fichier est ce qui rend l'index exact — un tri
 // ou un parcours de map la casserait silencieusement.
 func TestDimensionPaletteKeepsFileOrder(t *testing.T) {
-	n, err := Read(saveDir(t, "midway"))
-	if err != nil {
-		t.Fatalf("Read : %v", err)
-	}
+	n := network(t, "midway")
 	if len(n.Dimensions) != 1 {
 		t.Fatalf("dimensions = %d, attendu 1", len(n.Dimensions))
 	}
@@ -394,10 +404,7 @@ func TestReadFailsWithoutFile(t *testing.T) {
 func TestStationsCarryNames(t *testing.T) {
 	for _, m := range []string{"elderland", "midway"} {
 		t.Run(m, func(t *testing.T) {
-			n, err := Read(saveDir(t, m))
-			if err != nil {
-				t.Fatalf("Read : %v", err)
-			}
+			n := network(t, m)
 			if len(n.Stations) == 0 {
 				t.Fatal("aucune gare : le test ne vérifie rien")
 			}
@@ -465,10 +472,7 @@ func TestReadFailsOnMalformedGraph(t *testing.T) {
 // champ constant passerait tous les tests de comptage ; seule la confrontation
 // à la valeur du fichier le détecte.
 func TestSignalsCarryTheirType(t *testing.T) {
-	n, err := Read(saveDir(t, "midway"))
-	if err != nil {
-		t.Fatalf("Read : %v", err)
-	}
+	n := network(t, "midway")
 	kinds := map[string]int{}
 	for _, s := range n.Signals {
 		kinds[s.Kind]++
@@ -490,10 +494,7 @@ func TestSignalsCarryTheirType(t *testing.T) {
 // L-03) : elle sert à distinguer les graphes à l'œil dans l'interface. Perdue,
 // 22 graphes deviennent indiscernables.
 func TestGraphsCarryTheirColor(t *testing.T) {
-	n, err := Read(saveDir(t, "midway"))
-	if err != nil {
-		t.Fatalf("Read : %v", err)
-	}
+	n := network(t, "midway")
 	distinct := map[int]bool{}
 	for _, g := range n.Graphs {
 		distinct[g.Color] = true
@@ -553,10 +554,7 @@ func TestSignalsCarryBothDirections(t *testing.T) {
 	}
 	for m, want := range cases {
 		t.Run(m, func(t *testing.T) {
-			n, err := Read(saveDir(t, m))
-			if err != nil {
-				t.Fatalf("Read : %v", err)
-			}
+			n := network(t, m)
 			if len(n.Signals) != want.total {
 				t.Fatalf("signaux = %d, attendu %d", len(n.Signals), want.total)
 			}
@@ -585,10 +583,7 @@ func TestSignalsCarryBothDirections(t *testing.T) {
 func TestSignalsCarryBothGroups(t *testing.T) {
 	for _, m := range []string{"elderland", "midway"} {
 		t.Run(m, func(t *testing.T) {
-			n, err := Read(saveDir(t, m))
-			if err != nil {
-				t.Fatalf("Read : %v", err)
-			}
+			n := network(t, m)
 			if len(n.Signals) == 0 {
 				t.Fatal("aucun signal : le test ne vérifie rien")
 			}
@@ -635,5 +630,96 @@ func TestSignalWithOneUnusedSide(t *testing.T) {
 	}
 	if s.KindReverse != "" || s.GroupReverse != "" {
 		t.Errorf("sens 2 = %q/%q, attendu vide", s.KindReverse, s.GroupReverse)
+	}
+}
+
+// Create stocke les positions de nœuds en demi-blocs : son constructeur fait
+// « Math.round(x * 2) » sur X et Z et « floor(y) * 2 » sur Y, et getLocation()
+// reconvertit en divisant par 2 (TrackNodeLocation.java, mc1.21.1/dev). Sans la
+// conversion, toute longueur sortait au double — le réseau de Midway à 185 479
+// blocs au lieu de 92 740 — et les lots 5 et 6 calculaient des temps de parcours
+// deux fois trop longs.
+//
+// Le test ancre l'unité sur deux faits indépendants : le total du réseau, et une
+// gare dont le BlockEntityPos donne la vérité terrain.
+func TestPositionsAreInBlocksNotHalfBlocks(t *testing.T) {
+	n := network(t, "midway")
+
+	total := 0.0
+	shortest := math.Inf(1)
+	for _, e := range n.Edges {
+		total += e.Length
+		if e.Length < shortest {
+			shortest = e.Length
+		}
+	}
+	// Relevé le 17/12/2026. La borne est large : ce qu'on vérifie est l'ordre de
+	// grandeur, pas une valeur au bloc près — le double (185 479) la franchit.
+	if total < 92_000 || total > 93_500 {
+		t.Errorf("longueur du réseau = %.1f blocs, attendu ~92 740 (le double signalerait des demi-blocs non convertis)", total)
+	}
+	// Une voie de Create ne mesure pas moins d'un demi-bloc ; en demi-blocs non
+	// convertis, le plus court sortirait à 1,000.
+	if shortest != 0.5 {
+		t.Errorf("plus court tronçon = %.3f, attendu 0,5 bloc", shortest)
+	}
+
+	// Vérité terrain : BlockEntityPos est un BlockPos Minecraft, déjà en blocs.
+	// Il ne doit donc PAS avoir été divisé.
+	var found bool
+	for _, s := range n.Stations {
+		if s.Name != "Union Station F2" {
+			continue
+		}
+		found = true
+		if want := (model.Position{X: 735, Y: 30, Z: 2651}); s.BlockPos != want {
+			t.Errorf("gare %q = %v, attendu %v : un BlockEntityPos ne se convertit pas", s.Name, s.BlockPos, want)
+		}
+	}
+	if !found {
+		t.Fatal("gare « Union Station F2 » introuvable : le relevé du 17/12/2026 ne vaut plus")
+	}
+}
+
+// Un signal a deux positions : le point sur la voie et le bloc réellement posé.
+// Les confondre ferait ouvrir la mauvaise région au lot 6 — mesuré le
+// 17/12/2026 sur Midway, l'écart va de 4 à 12 blocs dans les cas courants, et
+// 12 des 264 tuiles tombent dans une autre région que le point de voie.
+func TestSignalsCarryTheBlockPositionTheyWereBuiltAt(t *testing.T) {
+	n := network(t, "midway")
+
+	withTile, differing := 0, 0
+	for _, s := range n.Signals {
+		if isOrigin(s.TilePos) {
+			continue
+		}
+		withTile++
+		if s.TilePos != s.BlockPos {
+			differing++
+		}
+	}
+	// Relevé du 17/12/2026 : 219 des 227 signaux portent une tuile située ;
+	// les 8 autres n'ont que des tuiles à l'origine.
+	if withTile != 219 {
+		t.Errorf("signaux avec TilePos = %d, attendu 219", withTile)
+	}
+	// Si TilePos recopiait BlockPos, le champ ne servirait à rien.
+	if differing != withTile {
+		t.Errorf("%d signaux sur %d ont TilePos == BlockPos : la tuile n'est pas lue", withTile-differing, withTile)
+	}
+}
+
+// Elderland écrit ses tuiles de signal à [0 0 0], le même défaut que les
+// BlockEntityPos de ses gares (P-01). Les relever telles quelles placerait les
+// 18 signaux à l'origine du monde ; la position sur la voie reste disponible.
+func TestSignalTileAtOriginIsRejected(t *testing.T) {
+	n := network(t, "elderland")
+	for _, s := range n.Signals {
+		if !isOrigin(s.TilePos) {
+			t.Errorf("signal %s : TilePos = %v, attendu l'origine sur Elderland", s.UUID, s.TilePos)
+		}
+		if isOrigin(s.BlockPos) {
+			t.Errorf("signal %s : BlockPos vaut l'origine, la position de voie devait rester", s.UUID)
+		}
 	}
 }

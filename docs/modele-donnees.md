@@ -88,6 +88,27 @@ Trois points qui viennent directement des relevés de F1 :
 > 16/12/2026 : les 227 signaux totalisent **exactement 264 blocs**, 190 signaux
 > à un bloc et 37 à deux. Les deux relevés du lot 0 concordent donc. C'est le
 > relevé du graphe qui alimente `extrait_signal` ; celui de `region/` concerne F6.
+>
+> Les deux positions d'un signal sont désormais relevées : `block_x/y/z` est le
+> point sur la voie, `tile_x/y/z` le bloc réellement posé, lu dans
+> `Tiles1`/`Tiles2`. Ils diffèrent de 4 à 12 blocs — un signal se pose à côté du
+> rail qu'il protège — et c'est `tile_*` qui dit quelle région ouvrir au lot 6.
+
+<!-- markdownlint-disable-next-line MD028 -->
+
+> **Unité des coordonnées : les positions du graphe sont en demi-blocs.**
+> Create stocke `Location/Pos` et `Edge/Pos` multipliés par deux
+> (`TrackNodeLocation.java` : `Math.round(x * 2)` sur X et Z, `floor(y) * 2` sur
+> Y ; `getLocation()` redivise). `BlockEntityPos` et les `Tiles[].Pos`, eux, sont
+> de vrais `BlockPos` Minecraft et ne se convertissent pas.
+>
+> Vérifié le 17/12/2026 : le rapport entre le `BlockEntityPos` d'une gare et la
+> position de son nœud vaut 2,00 sur les trois axes, et 5 938 des 6 135 nœuds de
+> Midway ont une coordonnée impaire. Sans la conversion, le réseau de Midway
+> mesurait **185 479 blocs au lieu de 92 740**, et les lots 5 et 6 auraient
+> calculé des temps de parcours deux fois trop longs. Les longueurs sont
+> calculées sur les demi-blocs puis divisées une fois, pour ne pas perdre le
+> demi-bloc : le plus court tronçon de Midway mesure 0,5 bloc.
 
 ### 2.2 Lignes
 

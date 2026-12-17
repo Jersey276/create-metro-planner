@@ -168,9 +168,20 @@ CREATE INDEX idx_edge_material ON extrait_track_edge(material);
 CREATE TABLE extrait_signal (
     uuid                 TEXT PRIMARY KEY,
     graph_uuid           TEXT REFERENCES extrait_rail_graph(uuid) ON DELETE CASCADE,
+    -- Position du point de signal sur la voie (Edge), convertie en blocs.
     block_x              INTEGER,
     block_y              INTEGER,
     block_z              INTEGER,
+    -- Position du bloc create:track_signal réellement posé, lue dans
+    -- Tiles1/Tiles2. Elle diffère de la précédente de 4 à 12 blocs en général —
+    -- un signal se pose à côté du rail qu'il protège — et c'est elle qui dit
+    -- quelle région ouvrir au lot 6. Relevé le 17/12/2026 : 219 des 227 signaux
+    -- de Midway en ont une, les 8 autres n'écrivant que [0 0 0]. Nullable pour
+    -- cette raison : Elderland n'en a aucune, même défaut d'écriture que les
+    -- BlockEntityPos de ses gares (P-01).
+    tile_x               INTEGER,
+    tile_y               INTEGER,
+    tile_z               INTEGER,
     dimension_idx        INTEGER REFERENCES extrait_dimension(idx),
     -- Sens 1 : Type1 et Group1.
     kind                 TEXT,   -- ENTRY_SIGNAL, CROSS_SIGNAL

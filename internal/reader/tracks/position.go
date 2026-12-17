@@ -46,19 +46,44 @@ func edgePos(p nbt.Compound) model.Position {
 			continue
 		}
 		if pos, ok := intArrayPos(c, "D", "Pos"); ok {
-			return pos
+			return toBlocks(pos)
 		}
 	}
 	return model.Position{}
 }
 
-// nodePos reads a graph node's position.
+// nodePos reads a graph node's position, in half-blocks as Create stores it.
+//
+// La conversion en blocs n'est pas faite ici : la longueur d'un tronçon se
+// calcule sur les demi-blocs, puis se divise une fois (voir distance). Convertir
+// avant perdrait un demi-bloc sur presque chaque nœud, et le plus court tronçon
+// de Midway sortirait à 1,000 bloc — ce qu'une voie de Create ne mesure pas.
 func nodePos(node nbt.Compound) (model.Position, bool) {
 	loc, err := nbt.GetCompound(node, "Location")
 	if err != nil {
 		return model.Position{}, false
 	}
 	return intArrayPos(loc, "D", "Pos")
+}
+
+// toBlocks converts half-block coordinates to block coordinates.
+//
+// La conversion s'applique aux positions du graphe (Location et Edge), jamais à
+// BlockEntityPos : celle-ci est un BlockPos Minecraft, déjà en blocs. Les
+// convertir aussi diviserait par deux des positions correctes.
+//
+// La division est entière et perd donc le demi-bloc : 5 938 des 6 135 nœuds de
+// Midway ont une coordonnée impaire. C'est assumé pour une position de bloc —
+// model.Position est en entiers, et l'usage est de savoir quelle région ouvrir,
+// ce qu'un demi-bloc ne change pas. Les longueurs, elles, sont calculées avant
+// division (voir distance) et gardent la précision.
+func toBlocks(p model.Position) model.Position {
+	return model.Position{
+		X:            p.X / halfBlocksPerBlock,
+		Y:            p.Y / halfBlocksPerBlock,
+		Z:            p.Z / halfBlocksPerBlock,
+		DimensionIdx: p.DimensionIdx,
+	}
 }
 
 // intArrayPos reads a TAG_Int_Array position plus its dimension index.
@@ -109,9 +134,10 @@ func connTarget(nodes []any, conn nbt.Compound) (model.Position, bool) {
 //
 // Relevé du 16/12/2026, contre ce qu'annonçait l'issue : la clé est
 // SignalGroup sur 11 304 des 12 346 tronçons de Midway, tandis que PassiveGroup
-// n'apparaît que 590 fois. Les deux existent et désignent des choses
-// différentes — un groupe actif et un groupe passif. SignalGroup prime, et
-// PassiveGroup sert de repli pour ne pas perdre les tronçons qui n'ont que lui.
+// n'apparaît que 590 fois — et jamais les deux sur le même tronçon. Les deux
+// clés étant exclusives, un repli ordonné est le bon mécanisme : « lis celle qui
+// est là », et non « rustine le cas où la première manque ». L'exclusivité est
+// gardée par TestSignalGroupPrefersActiveGroup, qui échoue si elle cesse.
 func signalGroup(conn nbt.Compound) string {
 	ed, err := nbt.GetCompound(conn, "EdgeData", "Signals")
 	if err != nil {
@@ -125,17 +151,35 @@ func signalGroup(conn nbt.Compound) string {
 	return ""
 }
 
-// distance is the straight-line length of a track section.
+// halfBlocksPerBlock is the unit TrackNodeLocation stores its coordinates in.
+//
+// Create range les positions de nœuds en demi-blocs : son constructeur fait
+// « Math.round(x * 2) » sur X et Z et « floor(y) * 2 » sur Y, et getLocation()
+// reconvertit en divisant par 2 (TrackNodeLocation.java, branche mc1.21.1/dev).
+// Vérifié le 17/12/2026 sur les deux maps : le rapport entre BlockEntityPos
+// d'une gare et la position de son nœud vaut 2,00 sur les trois axes, et 5 938
+// des 6 135 nœuds de Midway ont une coordonnée impaire — donc un demi-bloc.
+//
+// Sans cette conversion, toute longueur sortait au double : le réseau de Midway
+// à 185 479 au lieu de ~92 740, et le plus court tronçon à 1,00 bloc, ce qu'une
+// voie de Create ne peut pas mesurer.
+const halfBlocksPerBlock = 2
+
+// distance is the straight-line length of a track section, in blocks.
 //
 // C'est une approximation : les voies de Create sont courbes, et EdgeData porte
 // les vecteurs qui décrivent la courbe. La longueur exacte intéresse les lots 5
 // et 6 (temps de parcours) ; à distance de vol d'oiseau près, elle suffit ici à
 // ordonner les tronçons et à repérer une aberration.
+//
+// Les positions attendues sont en demi-blocs, telles que nodePos les rend : la
+// division par 2 porte sur le résultat en flottant, ce qui garde le demi-bloc
+// que des positions entières perdraient.
 func distance(a, b model.Position) float64 {
 	dx := float64(a.X - b.X)
 	dy := float64(a.Y - b.Y)
 	dz := float64(a.Z - b.Z)
-	return math.Sqrt(dx*dx + dy*dy + dz*dz)
+	return math.Sqrt(dx*dx+dy*dy+dz*dz) / halfBlocksPerBlock
 }
 
 // edgeKey identifies a track section regardless of the direction it was read in.
@@ -185,4 +229,39 @@ func uuidOr(c nbt.Compound, key string) string {
 		return ""
 	}
 	return uuid
+}
+
+// tilePos reads the position of the signal block actually placed in the world.
+//
+// Un point de signal porte ses blocs physiques dans Tiles1 et Tiles2, un par
+// sens, chacun un compound {Pos, Power}. Relevé le 17/12/2026 sur Midway : 227
+// signaux portent 264 tuiles — 190 à un bloc, 37 à deux — ce qui réconcilie les
+// deux comptes du lot 0.
+//
+// Pos est un BlockPos Minecraft, déjà en blocs : il ne se convertit pas. Il
+// diffère de la position sur la voie de quelques blocs (4 à 12 en général), le
+// signal étant posé à côté du rail qu'il protège, et c'est lui qui désigne la
+// région à ouvrir au lot 6.
+//
+// Le premier bloc non nul suffit : les deux sens d'un même signal sont des
+// blocs voisins, donc dans la même région.
+//
+// Les tuiles à [0 0 0] sont écartées comme le fait stationPos : les 18 signaux
+// d'Elderland ont tous une tuile présente mais à l'origine, exactement le défaut
+// d'écriture qui frappe les BlockEntityPos de ses gares (P-01). Sur Midway, 218
+// des 227 signaux portent une position réelle. La position sur la voie reste
+// disponible dans BlockPos quand celle-ci manque.
+func tilePos(p nbt.Compound) model.Position {
+	for _, key := range []string{"Tiles1", "Tiles2"} {
+		for _, tv := range nbt.ListOrEmpty(p, key) {
+			tile, ok := tv.(nbt.Compound)
+			if !ok {
+				continue
+			}
+			if pos, ok := intArrayPos(tile, "D", "Pos"); ok && !isOrigin(pos) {
+				return pos
+			}
+		}
+	}
+	return model.Position{}
 }

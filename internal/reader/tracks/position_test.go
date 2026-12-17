@@ -69,14 +69,17 @@ func TestStationAtWorldOriginIsKept(t *testing.T) {
 // condition, on ne saurait pas distinguer « position absente » de « position à
 // l'origine » — et c'est exactement le cas d'Elderland.
 func TestStationPositionUsesEdgeWhenBlockPosIsZero(t *testing.T) {
+	// L'Edge est en demi-blocs, le repli doit donc rendre sa moitié : ce sont
+	// les valeurs réelles de « Passage du tunnel » sur Elderland, dont le bloc
+	// est à (60, 73, 194) et le nœud de voie à (127, 146, 384).
 	station := nbt.Compound{
 		"BlockEntityPos": intArray(0, 0, 0),
 		"Edge": []any{
-			nbt.Compound{"Pos": intArray(60, 73, 194), "D": int32(0)},
+			nbt.Compound{"Pos": intArray(127, 146, 384), "D": int32(0)},
 		},
 	}
-	if got := stationPos(station); got != pos(60, 73, 194) {
-		t.Errorf("position = %v, attendu le repli sur Edge {60 73 194}", got)
+	if got := stationPos(station); got != pos(63, 73, 192) {
+		t.Errorf("position = %v, attendu le repli sur Edge converti en blocs {63 73 192}", got)
 	}
 }
 
@@ -209,18 +212,24 @@ func TestSignalGroupFallback(t *testing.T) {
 
 func intArray4(a, b, c, d int32) []int32 { return []int32{a, b, c, d} }
 
-// La longueur est la distance entre les deux extrémités. Elle sert à ordonner
-// les tronçons et à repérer une aberration ; une longueur négative ou nulle sur
-// deux points distincts serait l'une de ces aberrations.
+// La longueur est la distance entre les deux extrémités, en blocs. Elle sert à
+// ordonner les tronçons et à repérer une aberration ; une longueur négative ou
+// nulle sur deux points distincts serait l'une de ces aberrations.
+//
+// Les entrées sont en demi-blocs, telles que Create les stocke : les attentes
+// valent donc la moitié de la distance brute. Le dernier cas est celui qui
+// compte — une différence d'un seul demi-bloc doit rendre 0,5 et non 0, sans
+// quoi les tronçons les plus courts du réseau disparaîtraient.
 func TestDistance(t *testing.T) {
 	cases := []struct {
 		a, b model.Position
 		want float64
 	}{
 		{pos(0, 0, 0), pos(0, 0, 0), 0},
-		{pos(0, 0, 0), pos(3, 4, 0), 5},
-		{pos(139, 146, 192), pos(139, 146, 160), 32},
-		{pos(-8707, 100, -1152), pos(-8707, 100, -1120), 32},
+		{pos(0, 0, 0), pos(6, 8, 0), 5},
+		{pos(139, 146, 192), pos(139, 146, 128), 32},
+		{pos(-8707, 100, -1152), pos(-8707, 100, -1088), 32},
+		{pos(0, 0, 0), pos(1, 0, 0), 0.5},
 	}
 	for _, c := range cases {
 		if got := distance(c.a, c.b); math.Abs(got-c.want) > 1e-9 {

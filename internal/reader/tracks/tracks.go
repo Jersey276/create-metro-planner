@@ -144,6 +144,7 @@ func parseSignals(g nbt.Compound, graphUUID string) []model.Signal {
 			UUID:         uuid,
 			GraphUUID:    graphUUID,
 			BlockPos:     edgePos(p),
+			TilePos:      tilePos(p),
 			Kind:         nbt.GetStringOr(p, "", "Type1"),
 			Group:        uuidOr(p, "Group1"),
 			KindReverse:  nbt.GetStringOr(p, "", "Type2"),
@@ -197,10 +198,13 @@ func parseEdges(g nbt.Compound, graphUUID string) []model.TrackEdge {
 				continue
 			}
 			seen[key] = true
+			// La longueur se calcule sur les demi-blocs bruts et les positions
+			// sont stockées en blocs : diviser avant le calcul perdrait un
+			// demi-bloc par extrémité.
 			out = append(out, model.TrackEdge{
 				GraphUUID:   graphUUID,
-				From:        from,
-				To:          to,
+				From:        toBlocks(from),
+				To:          toBlocks(to),
 				Material:    nbt.GetStringOr(conn, "", "EdgeData", "Material"),
 				Length:      distance(from, to),
 				SignalGroup: signalGroup(conn),

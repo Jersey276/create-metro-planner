@@ -56,7 +56,13 @@ type TrackPoint struct {
 type Signal struct {
 	UUID      string
 	GraphUUID string
-	BlockPos  Position
+	// BlockPos est la position du point de signal sur la voie, convertie en
+	// blocs. TilePos est celle du premier bloc create:track_signal réellement
+	// posé, lue dans Tiles1/Tiles2 : les deux diffèrent de quelques blocs, le
+	// signal étant posé à côté de la voie qu'il protège. C'est TilePos qui dit
+	// quelle région ouvrir pour retrouver le bloc (lot 6).
+	BlockPos Position
+	TilePos  Position
 	// Kind et Group portent le sens 1, KindReverse et GroupReverse le sens 2.
 	// Un signal posé en bout de voie peut n'avoir qu'un côté utile, donc les
 	// champs du sens 2 sont facultatifs comme ceux du sens 1.

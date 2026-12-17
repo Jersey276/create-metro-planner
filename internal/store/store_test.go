@@ -418,6 +418,16 @@ func TestSignalTableHoldsBothDirections(t *testing.T) {
 			t.Errorf("colonne %s = %q, attendue TEXT", want, cols[want])
 		}
 	}
+	// Les deux positions d'un signal : le point sur la voie et le bloc posé.
+	// Les confondre ferait ouvrir la mauvaise région au lot 6.
+	for _, want := range []string{
+		"block_x", "block_y", "block_z",
+		"tile_x", "tile_y", "tile_z",
+	} {
+		if cols[want] != "INTEGER" {
+			t.Errorf("colonne %s = %q, attendue INTEGER", want, cols[want])
+		}
+	}
 	// Les deux sens doivent rester facultatifs : un signal posé en bout de voie
 	// n'a qu'un côté utile, et un NOT NULL le rejetterait.
 	var notNull int
