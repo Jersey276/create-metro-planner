@@ -18,21 +18,19 @@ func stationPos(p nbt.Compound) model.Position {
 	if ok && !isOrigin(pos) {
 		return pos
 	}
-	// Repli sur la voie à laquelle la gare est accrochée. Ce n'est pas la
-	// position du bloc, mais celle du tronçon : approximative, et suffisante
-	// pour savoir quelle région ouvrir.
+	// Celle du tronçon et non du bloc : approximative, et suffisante pour
+	// savoir quelle région ouvrir.
 	if edge := edgePos(p); !isOrigin(edge) {
 		return edge
 	}
-	// Les deux disent l'origine : alors c'est bien l'origine, ou la gare n'a
-	// aucune position du tout. Rendre ce qu'on a lu vaut mieux qu'inventer.
+	// Les deux disent l'origine : rendre ce qu'on a lu vaut mieux qu'inventer.
 	return pos
 }
 
 // edgePos reads the position of the track a point sits on.
 //
-// La liste Edge porte les deux extrémités du tronçon. La première suffit à
-// localiser le point à la précision d'un tronçon, ce qui est l'usage.
+// La première des deux extrémités suffit à localiser le point à la précision
+// d'un tronçon, ce qui est l'usage.
 func edgePos(p nbt.Compound) model.Position {
 	for _, e := range nbt.ListOrEmpty(p, "Edge") {
 		c, ok := e.(nbt.Compound)
@@ -48,9 +46,8 @@ func edgePos(p nbt.Compound) model.Position {
 
 // nodePos reads a graph node's position, in half-blocks as Create stores it.
 //
-// La conversion en blocs n'est pas faite ici : la longueur d'un tronçon se
-// calcule sur les demi-blocs, puis se divise une fois (voir distance).
-// Convertir avant perdrait un demi-bloc sur presque chaque nœud.
+// Pas de conversion ici : la longueur d'un tronçon se calcule sur les
+// demi-blocs puis se divise une fois (voir distance).
 func nodePos(node nbt.Compound) (model.Position, bool) {
 	loc, err := nbt.GetCompound(node, "Location")
 	if err != nil {
@@ -61,14 +58,10 @@ func nodePos(node nbt.Compound) (model.Position, bool) {
 
 // toBlocks converts half-block coordinates to block coordinates.
 //
-// La conversion s'applique aux positions du graphe (Location et Edge), jamais à
-// BlockEntityPos : celle-ci est un BlockPos Minecraft, déjà en blocs. Les
-// convertir aussi diviserait par deux des positions correctes.
-//
-// La division est entière et perd le demi-bloc. C'est assumé pour une position
-// de bloc : model.Position est en entiers, et l'usage est de savoir quelle
-// région ouvrir. Les longueurs sont calculées avant division (voir distance)
-// et gardent la précision.
+// S'applique aux positions du graphe (Location et Edge), jamais à
+// BlockEntityPos, déjà en blocs : la convertir diviserait par deux une position
+// correcte. La division entière perd le demi-bloc, ce qui est assumé pour une
+// position de bloc.
 func toBlocks(p model.Position) model.Position {
 	return model.Position{
 		X:            p.X / halfBlocksPerBlock,
@@ -80,9 +73,8 @@ func toBlocks(p model.Position) model.Position {
 
 // intArrayPos reads a TAG_Int_Array position plus its dimension index.
 //
-// Les trois composantes sont dans un seul tableau, et la dimension dans un champ
-// voisin dont le nom varie selon la structure (« D » pour un nœud ou un edge,
-// « BlockEntityDimension » pour une gare).
+// La dimension est dans un champ voisin dont le nom varie selon la structure :
+// « D » pour un nœud ou un edge, « BlockEntityDimension » pour une gare.
 func intArrayPos(c nbt.Compound, dimKey, posKey string) (model.Position, bool) {
 	raw, err := nbt.GetIntArray(c, posKey)
 	if err != nil || len(raw) != 3 {
@@ -96,20 +88,15 @@ func intArrayPos(c nbt.Compound, dimKey, posKey string) (model.Position, bool) {
 	}, true
 }
 
-// isOrigin reports whether a position is [0 0 0].
-//
-// Ce n'est pas « invalide » : c'est une position valide qui est aussi ce
-// qu'écrit Create quand il n'a pas la vraie. Seule la confrontation à une autre
-// source permet de trancher — voir stationPos.
+// isOrigin reports whether a position is [0 0 0] — voir stationPos.
 func isOrigin(p model.Position) bool {
 	return p.X == 0 && p.Y == 0 && p.Z == 0
 }
 
 // connTarget resolves a connection's target node into a position.
 //
-// Une connexion ne porte pas la position de son extrémité : elle porte « To »,
-// l'index du nœud visé dans la liste Nodes du même graphe. Sans cette
-// résolution, un tronçon n'aurait qu'une extrémité.
+// Une connexion porte « To », l'index du nœud visé dans la liste Nodes du même
+// graphe, et non sa position.
 func connTarget(nodes []any, conn nbt.Compound) (model.Position, bool) {
 	idx := nbt.GetIntOr(conn, -1, "To")
 	if idx < 0 || idx >= int64(len(nodes)) {
@@ -124,10 +111,9 @@ func connTarget(nodes []any, conn nbt.Compound) (model.Position, bool) {
 
 // signalGroup reads the signal group a track section belongs to.
 //
-// Deux clés possibles, SignalGroup et PassiveGroup, jamais les deux sur le même
-// tronçon. Étant exclusives, un repli ordonné est le bon mécanisme : « lis celle
-// qui est là », et non « rustine le cas où la première manque ». L'exclusivité
-// est gardée par TestSignalGroupPrefersActiveGroup, qui échoue si elle cesse.
+// SignalGroup et PassiveGroup sont exclusives, jamais les deux sur le même
+// tronçon, d'où un repli ordonné plutôt qu'une rustine. Gardé par
+// TestSignalGroupPrefersActiveGroup.
 func signalGroup(conn nbt.Compound) string {
 	ed, err := nbt.GetCompound(conn, "EdgeData", "Signals")
 	if err != nil {
@@ -149,13 +135,9 @@ const halfBlocksPerBlock = 2
 
 // distance is the straight-line length of a track section, in blocks.
 //
-// C'est une approximation : les voies de Create sont courbes, et EdgeData porte
-// les vecteurs qui décrivent la courbe. À distance de vol d'oiseau près, elle
-// suffit à ordonner les tronçons et à repérer une aberration.
-//
-// Les positions attendues sont en demi-blocs, telles que nodePos les rend : la
-// division par 2 porte sur le résultat en flottant, ce qui garde le demi-bloc
-// que des positions entières perdraient.
+// Approximation : les voies de Create sont courbes, et EdgeData porte les
+// vecteurs qui la décrivent. Attend des demi-blocs, tels que nodePos les rend,
+// et divise en flottant pour garder le demi-bloc.
 func distance(a, b model.Position) float64 {
 	dx := float64(a.X - b.X)
 	dy := float64(a.Y - b.Y)
@@ -165,9 +147,8 @@ func distance(a, b model.Position) float64 {
 
 // edgeKey identifies a track section regardless of the direction it was read in.
 //
-// Un tableau plutôt qu'une chaîne formatée : la clé sert de pivot à des dizaines
-// de milliers de comparaisons, et une comparaison de valeurs évite d'allouer une
-// chaîne par connexion.
+// Un tableau plutôt qu'une chaîne formatée : évite d'allouer une chaîne par
+// connexion, la clé servant de pivot à des milliers de comparaisons.
 type edgeKey struct{ a, b model.Position }
 
 // newEdgeKey orders both ends so that A→B and B→A give the same key.
@@ -179,9 +160,7 @@ func newEdgeKey(from, to model.Position) edgeKey {
 }
 
 // less gives positions a total order, so that newEdgeKey is deterministic.
-//
-// L'ordre n'a pas de sens géométrique : il sert uniquement à choisir laquelle
-// des deux extrémités vient en premier dans la clé.
+// L'ordre est arbitraire : il sert seulement à départager les deux extrémités.
 func less(p, q model.Position) bool {
 	switch {
 	case p.DimensionIdx != q.DimensionIdx:
@@ -197,9 +176,8 @@ func less(p, q model.Position) bool {
 
 // uuidOr reads a UUID field, or returns "" when it is absent or malformed.
 //
-// Un groupe de signal absent est le cas normal d'un signal posé en bout de voie,
-// pas une anomalie : rendre une chaîne vide plutôt qu'une erreur évite de faire
-// échouer la lecture du réseau entier pour un côté inutilisé.
+// Un groupe de signal absent est le cas normal d'un signal en bout de voie :
+// échouer ferait perdre la lecture du réseau entier pour un côté inutilisé.
 func uuidOr(c nbt.Compound, key string) string {
 	raw, err := nbt.GetIntArray(c, key)
 	if err != nil {
@@ -214,19 +192,10 @@ func uuidOr(c nbt.Compound, key string) string {
 
 // tilePos reads the position of the signal block actually placed in the world.
 //
-// Un point de signal porte ses blocs physiques dans Tiles1 et Tiles2, un par
-// sens, chacun un compound {Pos, Power}.
-//
-// Pos est un BlockPos Minecraft, déjà en blocs : il ne se convertit pas. Il
-// diffère de la position sur la voie de quelques blocs, le signal étant posé à
-// côté du rail qu'il protège, et c'est lui qui désigne la région à ouvrir.
-//
-// Le premier bloc non nul suffit : les deux sens d'un même signal sont des
-// blocs voisins, donc dans la même région.
-//
-// Les tuiles à [0 0 0] sont écartées comme le fait stationPos — même défaut
-// d'écriture. La position sur la voie reste disponible dans BlockPos quand
-// celle-ci manque.
+// Les blocs physiques sont dans Tiles1 et Tiles2, un par sens. Pos y est déjà
+// en blocs et ne se convertit pas. Le premier bloc non nul suffit : les deux
+// sens sont voisins, donc dans la même région. Les tuiles à [0 0 0] sont
+// écartées comme le fait stationPos.
 func tilePos(p nbt.Compound) model.Position {
 	for _, key := range []string{"Tiles1", "Tiles2"} {
 		for _, tv := range nbt.ListOrEmpty(p, key) {

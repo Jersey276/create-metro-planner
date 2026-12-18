@@ -1,7 +1,6 @@
 package model
 
-// CarriageRole is the role of one carriage, deduced then correctable by hand
-// (plan, lot 2).
+// CarriageRole is the role of one carriage, deduced then correctable by hand.
 type CarriageRole string
 
 const (
@@ -22,6 +21,10 @@ const (
 )
 
 // Train is a Create train.
+//
+// Electric se déduit du CONTENU des champs CEE* et jamais de leur présence :
+// Electro Energetics les écrit dans les trains de Create même sur une map où il
+// n'est pas utilisé.
 type Train struct {
 	UUID            string
 	Name            string
@@ -33,14 +36,10 @@ type Train struct {
 	Backwards       bool
 	DoubleEnded     bool
 	IsHandcar       bool
-	// AutoDriven : conduite automatique, par blaze burner conducteur.
-	AutoDriven bool
-	// Electric se déduit du CONTENU des champs CEE* et jamais de leur présence :
-	// Electro Energetics les écrit dans les trains de Create même sur une map où
-	// il n'est pas utilisé.
-	Electric   bool
-	PickupType PickupType
-	Carriages  []Carriage
+	AutoDriven      bool // par blaze burner conducteur
+	Electric        bool
+	PickupType      PickupType
+	Carriages       []Carriage
 }
 
 // Carriage is one carriage of a train.
@@ -48,16 +47,13 @@ type Carriage struct {
 	Position    int
 	Role        CarriageRole
 	HasControls bool
-	// Seats et StorageSlots ne sont pas des champs de la sauvegarde : ils
-	// exigent de parcourir Entity/Contraption bloc par bloc. C'est le travail le
-	// plus lourd du lot 2 sur le volet capacité (F1 §7).
+	// Absents de la sauvegarde : ils exigent de parcourir Entity/Contraption
+	// bloc par bloc.
 	Seats            int
 	StorageSlots     int
 	HasElectricMotor bool
-	// Wheelbase est l'empattement : la distance entre les deux bogies du wagon,
-	// portée par Carriages[]/Spacing. Ce n'est PAS la longueur hors tout du
-	// wagon, qui exigerait de parcourir sa contraption (lot 2) — le nommer
-	// Length laissait croire le contraire.
+	// Empattement, soit la distance entre les deux bogies, et NON la longueur
+	// hors tout du wagon, qui exigerait de parcourir sa contraption.
 	Wheelbase float64
 }
 

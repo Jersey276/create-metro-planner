@@ -6,16 +6,12 @@ import (
 	"strings"
 )
 
-// Accès typés aux valeurs décodées. Les erreurs distinguent « champ absent » de
-// « champ d'un autre type », pour qu'une faute de frappe sur un nom ne passe pas
-// pour une donnée manquante. GetXxx rend cette erreur ; GetXxxOr rend une valeur
-// de repli, pour les champs facultatifs — nombreux dans les sauvegardes.
+// Accès typés aux valeurs décodées. GetXxx rend une erreur ; GetXxxOr rend une
+// valeur de repli, pour les champs facultatifs, nombreux dans ces sauvegardes.
 
-// Les deux natures d'échec, données comme sentinelles plutôt que seulement dans
-// le texte du message : un extracteur traite souvent l'absence comme normale
-// (champ facultatif) et le mauvais type comme une anomalie à signaler. Sans
-// sentinelle il ne peut les séparer qu'en cherchant une sous-chaîne, ce qui se
-// casse au premier remaniement de la phrase.
+// Des sentinelles et non un simple texte de message : un extracteur traite
+// souvent l'absence comme normale et le mauvais type comme une anomalie, et
+// sans elles il ne peut les séparer qu'en cherchant une sous-chaîne.
 var (
 	// ErrFieldMissing is returned when a path names no existing field.
 	ErrFieldMissing = errors.New("champ absent")
@@ -32,8 +28,6 @@ func Get(c Compound, path ...string) (any, error) {
 		return nil, fmt.Errorf("nbt: chemin vide")
 	}
 	cur := c
-	// Les étapes intermédiaires doivent toutes être des compounds ; la dernière
-	// est la valeur cherchée, de n'importe quel type.
 	for i, key := range path[:len(path)-1] {
 		v, ok := cur[key]
 		if !ok {
@@ -87,9 +81,8 @@ func GetByteArray(c Compound, path ...string) ([]byte, error) {
 // GetInt returns an integer at path, whatever its NBT width.
 //
 // Create n'est pas constant sur la largeur : un même champ peut être TAG_Byte
-// ici et TAG_Int là, et TotalDuration est un TAG_Long là où Leg.Reference est un
-// TAG_Int. Exiger la largeur exacte obligerait chaque appelant à la connaître ;
-// on élargit donc vers int64, sans perte.
+// ici et TAG_Int là. Élargir vers int64 évite à chaque appelant de la connaître,
+// et ne perd rien.
 func GetInt(c Compound, path ...string) (int64, error) {
 	v, err := Get(c, path...)
 	if err != nil {

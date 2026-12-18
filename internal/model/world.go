@@ -19,8 +19,8 @@ type World struct {
 	SignalBlocks []SignalBlock
 	Lines        []Line
 	Trains       []Train
-	// Temps mesurés par Navigator. Vides sans le mod, auquel cas les durées sont
-	// estimées depuis la longueur des voies.
+	// Vides sans Navigator, auquel cas les durées sont estimées depuis la
+	// longueur des voies.
 	Measured []MeasuredTime
 	Services []TrainService
 }

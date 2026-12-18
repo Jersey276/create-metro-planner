@@ -16,31 +16,25 @@ const (
 	keyTrains    = "Trains"
 	keyCarriages = "Carriages"
 
-	// Les champs d'Electro Energetics sont préfixés CEE. Ils existent même sur
-	// une map qui n'utilise pas le mod (F1 §7) : c'est leur contenu qui tranche.
+	// Les champs d'Electro Energetics existent même sur une map qui n'utilise
+	// pas le mod : c'est leur contenu qui tranche.
 	keyMotor       = "CEEHasElectricMotor"
 	keyPantographs = "CEEPantographs"
 )
 
-// Les types de capteur de courant d'Electro Energetics, portés par le TypeID
-// d'une entrée de CEEPantographs. Une table plutôt qu'un test sur une seule
-// valeur : les deux types coexistent dans le mod.
+// Les types de capteur de courant, portés par le TypeID d'une entrée de
+// CEEPantographs. Une table parce que les deux coexistent dans le mod.
 var pickupByTypeID = map[string]model.PickupType{
 	"electroenergetics:rail_contact_shoe": model.PickupShoe,
 	"electroenergetics:pantograph":        model.PickupPantograph,
 }
 
 // Extractor reads the trains of a save into the model.
-//
-// Il implémente reader.Extractor et concatène dans model.World, comme tracks :
-// l'orchestrateur n'a donc aucune recopie à écrire.
 type Extractor struct{}
 
 // RequiredMod returns "" : les trains sont du Create nu, toujours disponible.
-//
-// L'électrification dépend d'Electro Energetics, mais elle se lit sur les mêmes
-// wagons : subordonner tout l'extracteur à ce mod perdrait les trains d'une map
-// qui ne l'installe pas.
+// L'électrification dépend d'Electro Energetics mais se lit sur les mêmes
+// wagons : y subordonner l'extracteur perdrait les trains d'une map sans ce mod.
 func (Extractor) RequiredMod() string { return "" }
 
 // Extract fills dst with the trains. La sauvegarde n'est jamais écrite.
@@ -54,8 +48,8 @@ func (Extractor) Extract(s *reader.Save, dst *model.World) error {
 
 // Read extracts the trains of a save into a fresh World.
 //
-// Raccourci pour les appelants qui n'ont qu'un extracteur à lancer — les tests,
-// surtout. L'orchestrateur, lui, passe par Extractor.
+// Raccourci pour les appelants qui n'ont qu'un extracteur à lancer, les tests
+// surtout.
 func Read(savePath string) (*model.World, error) {
 	var w model.World
 	if err := (Extractor{}).Extract(&reader.Save{Path: savePath}, &w); err != nil {
@@ -84,8 +78,6 @@ func parse(root nbt.Compound, dst *model.World) error {
 		out = append(out, parseTrain(t, uuid))
 	}
 
-	// Concaténer et non affecter : plusieurs extracteurs remplissent le même
-	// World, et une affectation écraserait ce qu'un autre y a déjà mis.
 	dst.Trains = append(dst.Trains, out...)
 	return nil
 }
@@ -109,8 +101,7 @@ func parseTrain(t nbt.Compound, uuid string) model.Train {
 			return c.HasControls
 		}),
 		// L'espacement est celui ENTRE les wagons ; la longueur y ajoute leurs
-		// empattements. Les deux se lisent de sources différentes, d'où les
-		// deux arguments.
+		// empattements, lus d'une autre source — d'où les deux arguments.
 		CarriageSpacing: averageSpacing(gaps),
 		Length:          totalLength(carriages, gaps),
 		Electric:        electrification(carriages, hasPickup),

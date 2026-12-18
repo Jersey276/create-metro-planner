@@ -16,11 +16,9 @@ const (
 
 // TrackEdge is a track section between two nodes.
 type TrackEdge struct {
-	GraphUUID string
-	From, To  Position
-	// Porte le type de voie, et donc l'écartement : celui-ci n'est pas un champ
-	// distinct. La correspondance matériau → écartement reste à tabuler.
-	Material    string
+	GraphUUID   string
+	From, To    Position
+	Material    string // porte aussi l'écartement, qui n'est pas un champ distinct
 	Length      float64
 	SignalGroup string
 	Electrified bool
@@ -42,23 +40,15 @@ type TrackPoint struct {
 // Signal is a signal or semaphore.
 //
 // Un signal Create est bidirectionnel, et les deux sens peuvent porter un type
-// différent : n'en garder qu'un perdrait la moitié de la signalisation.
-//
-// Les états (State1/State2) ne sont pas relevés : ils décrivent la circulation
-// à l'instant de la sauvegarde, pas l'infrastructure.
+// différent : n'en garder qu'un perdrait la moitié de la signalisation. Les
+// champs sans suffixe portent le sens 1, ceux en Reverse le sens 2, et chaque
+// sens est facultatif.
 type Signal struct {
-	UUID      string
-	GraphUUID string
-	// BlockPos est la position du point de signal sur la voie. TilePos est celle
-	// du bloc create:track_signal posé : les deux diffèrent de quelques blocs, le
-	// signal étant posé à côté de la voie qu'il protège. C'est TilePos qui dit
-	// quelle région ouvrir pour retrouver le bloc.
-	BlockPos Position
-	TilePos  Position
-	// Kind et Group portent le sens 1, KindReverse et GroupReverse le sens 2.
-	// Un signal en bout de voie peut n'avoir qu'un côté utile : les champs du
-	// sens 2 sont facultatifs comme ceux du sens 1.
-	Kind         string // ENTRY_SIGNAL, CROSS_SIGNAL
+	UUID         string
+	GraphUUID    string
+	BlockPos     Position // sur la voie
+	TilePos      Position // du bloc posé à côté, qui désigne la région à ouvrir
+	Kind         string   // ENTRY_SIGNAL, CROSS_SIGNAL
 	Group        string
 	KindReverse  string
 	GroupReverse string
@@ -66,8 +56,7 @@ type Signal struct {
 
 // Dimension is one entry of the save's dimension palette.
 //
-// Les positions référencent une dimension par son index dans cette palette,
-// jamais par son nom : sans elle, une position n'est pas interprétable.
+// Les positions référencent une dimension par son index, jamais par son nom.
 type Dimension struct {
 	Idx  int
 	Name string // minecraft:overworld, minecraft:the_nether, ...
@@ -75,8 +64,8 @@ type Dimension struct {
 
 // SignalBlock is a block section: the stretch of track a single train may hold.
 //
-// Les cantons ne déclarent pas le graphe auquel ils appartiennent : le
-// rattachement passe par les groupes de signal des tronçons.
+// Un canton ne déclare pas son graphe : le rattachement passe par les groupes
+// de signal des tronçons.
 type SignalBlock struct {
 	UUID      string
 	GraphUUID string

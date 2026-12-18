@@ -5,13 +5,9 @@ package model
 type LineOrigin string
 
 const (
-	// OriginNavigator : ligne référencée par Create Railways Navigator.
 	OriginNavigator LineOrigin = "navigator"
-	// OriginSchedule : ligne déduite des horaires Create, seule source disponible
-	// sur une map sans Navigator.
-	OriginSchedule LineOrigin = "schedule"
-	// OriginManual : ligne créée à la main par le joueur.
-	OriginManual LineOrigin = "manual"
+	OriginSchedule  LineOrigin = "schedule"
+	OriginManual    LineOrigin = "manual"
 )
 
 // LineStatus distingue une ligne en service d'une ligne disparue des horaires.
@@ -29,13 +25,13 @@ const (
 // Line is a transit line.
 //
 // Les champs Raw* portent ce que la sauvegarde dit de la ligne. Le nom et la
-// couleur AFFICHÉS sont saisis par le joueur et rattachés à l'UUID : ils vivent
-// dans saisi_line, et vue_line prend la saisie d'abord, les Raw* en repli.
+// couleur AFFICHÉS sont saisis par le joueur et vivent dans saisi_line, où
+// vue_line prend la saisie d'abord et les Raw* en repli.
 type Line struct {
 	UUID     string
 	Origin   LineOrigin
 	Status   LineStatus
-	RawName  string // nom technique éventuel, pas le nom affiché
+	RawName  string
 	Category string // travel_section → TrainCategory
 	Stops    []LineStop
 }
@@ -46,17 +42,14 @@ type LineStop struct {
 	// Vide quand la destination ne correspond à aucune gare connue :
 	// l'incohérence est signalée plutôt que l'arrêt perdu.
 	StationUUID string
-	// Texte brut de l'horaire. Peut désigner un groupe de gares plutôt qu'un
-	// quai précis.
-	Destination string
+	Destination string // texte brut, peut désigner un groupe plutôt qu'un quai
 	// Porte sur le couple (ligne, station) et non sur la station seule : une même
 	// station peut être un arrêt pour une ligne et un point de passage pour une
-	// autre. Se lit sur l'Id de l'instruction d'horaire,
-	// railways:waypoint_destination au lieu de create:destination — Steam 'n'
-	// Rails est donc nécessaire pour qu'un point de passage existe.
+	// autre. Se lit sur railways:waypoint_destination au lieu de
+	// create:destination, et exige donc Steam 'n' Rails.
 	IsWaypoint bool
 	DwellTicks int
-	// Index d'origine dans l'horaire, et non un rang : les clés de Stops ne sont
-	// pas contiguës côté Navigator.
+	// Index d'origine dans l'horaire et non un rang : les clés ne sont pas
+	// contiguës côté Navigator.
 	ScheduleIndex int
 }

@@ -8,13 +8,10 @@ package model
 type ModState string
 
 const (
-	// ModAbsent : non déclaré dans level.dat.
 	ModAbsent ModState = "absent"
-	// ModDeclared : déclaré, mais sans donnée exploitable. État normal, pas une
-	// anomalie — un mod installé et inutilisé est un cas courant.
+	// Déclaré mais sans donnée exploitable. État normal, pas une anomalie.
 	ModDeclared ModState = "declared"
-	// ModActive : déclaré ET porteur de données exploitables.
-	ModActive ModState = "active"
+	ModActive   ModState = "active"
 )
 
 // Mod is a mod and how it was classified.
