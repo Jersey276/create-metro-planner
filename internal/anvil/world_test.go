@@ -31,9 +31,8 @@ func TestWorldRemembersMissingRegions(t *testing.T) {
 				t.Fatalf("Chunk(%v) appel %d : erreur %v, attendu ErrChunkAbsent", p, i+1, err)
 			}
 		}
-		rx, rz := p.Region()
-		if !w.missing[[2]int{rx, rz}] {
-			t.Errorf("région %d,%d : elle n'est pas retenue comme absente", rx, rz)
+		if key := p.Region(); !w.missing[key] {
+			t.Errorf("région %v : elle n'est pas retenue comme absente", key)
 		}
 	}
 	if len(w.regions) != 0 {
@@ -56,7 +55,7 @@ func TestWorldReusesOpenRegions(t *testing.T) {
 		}
 	}()
 
-	r, err := OpenRegion(filepath.Join(dir, "r.0.0.mca"), 0, 0)
+	r, err := OpenRegion(filepath.Join(dir, "r.0.0.mca"), RegionPos{X: 0, Z: 0})
 	if err != nil {
 		t.Fatalf("OpenRegion : %v", err)
 	}
@@ -76,5 +75,47 @@ func TestWorldReusesOpenRegions(t *testing.T) {
 	if w.opened != 1 {
 		t.Errorf("%d ouvertures pour %d chunks d'une même région, attendu 1",
 			w.opened, len(chunks))
+	}
+}
+
+// ChunksAround est ce que l'appelant utilise réellement : il dédoublonne les
+// marges qui se recouvrent, sans quoi deux gares voisines feraient ouvrir deux
+// fois les mêmes chunks.
+func TestChunksAroundDeduplicatesOverlap(t *testing.T) {
+	// Deux blocs du même chunk, et un troisième du chunk voisin : au rayon 1,
+	// leurs marges se recouvrent largement.
+	positions := []BlockPos{
+		{X: 0, Y: 70, Z: 0},
+		{X: 15, Y: 70, Z: 15},
+		{X: 16, Y: 70, Z: 0},
+	}
+
+	if got := ChunksAround(positions, 0); len(got) != 2 {
+		t.Errorf("rayon 0 : %d chunks, attendu 2 (deux blocs partagent un chunk)", len(got))
+	}
+
+	got := ChunksAround(positions, 1)
+	// Deux chunks voisins au rayon 1 : 9 + 9 moins les 6 en commun.
+	if len(got) != 12 {
+		t.Errorf("rayon 1 : %d chunks, attendu 12", len(got))
+	}
+	seen := map[ChunkPos]bool{}
+	for i, p := range got {
+		if seen[p] {
+			t.Errorf("%v rendu deux fois", p)
+		}
+		seen[p] = true
+		if i > 0 && (got[i-1].Z > p.Z || (got[i-1].Z == p.Z && got[i-1].X >= p.X)) {
+			t.Errorf("ordre rompu entre %v et %v", got[i-1], p)
+		}
+	}
+	for _, b := range positions {
+		if !seen[ChunkOf(b.X, b.Z)] {
+			t.Errorf("le chunk du bloc %v manque", b)
+		}
+	}
+
+	if got := ChunksAround(nil, 1); len(got) != 0 {
+		t.Errorf("aucune position : %d chunks, attendu 0", len(got))
 	}
 }

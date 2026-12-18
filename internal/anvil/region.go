@@ -49,15 +49,39 @@ func ChunkOf(blockX, blockZ int) ChunkPos {
 	return ChunkPos{X: blockX >> 4, Z: blockZ >> 4}
 }
 
-// Region gives the coordinates of the region file a chunk belongs to.
-func (p ChunkPos) Region() (x, z int) {
-	return p.X >> 5, p.Z >> 5
+// Around gives p and every chunk within radius of it, ordered by Z then X.
+func (p ChunkPos) Around(radius int) []ChunkPos {
+	side := 2*radius + 1
+	out := make([]ChunkPos, 0, side*side)
+	for dz := -radius; dz <= radius; dz++ {
+		for dx := -radius; dx <= radius; dx++ {
+			out = append(out, ChunkPos{X: p.X + dx, Z: p.Z + dz})
+		}
+	}
+	return out
+}
+
+// RegionPos identifies a region file, in region units.
+//
+// Un type nommé et non une paire d'entiers : c'est la clé des fichiers ouverts,
+// et deux ints anonymes se confondraient avec une position de chunk.
+type RegionPos struct {
+	X, Z int
+}
+
+// Region gives the region file a chunk belongs to.
+func (p ChunkPos) Region() RegionPos {
+	return RegionPos{X: p.X >> 5, Z: p.Z >> 5}
 }
 
 // FileName is the name Minecraft gives that region file.
 func (p ChunkPos) FileName() string {
-	rx, rz := p.Region()
-	return fmt.Sprintf("r.%d.%d.mca", rx, rz)
+	return p.Region().FileName()
+}
+
+// FileName is the name Minecraft gives the region file.
+func (r RegionPos) FileName() string {
+	return fmt.Sprintf("r.%d.%d.mca", r.X, r.Z)
 }
 
 // slot is the index of a chunk in its region's header table.
@@ -76,7 +100,9 @@ func (p ChunkPos) slot() int {
 
 // Region is one region file, open for reading.
 type Region struct {
-	path   string
+	// Le nom du fichier, et non son chemin : il ne sert qu'aux messages d'erreur,
+	// où le chemin complet noierait la seule information utile.
+	name   string
 	file   *os.File
 	header []byte
 	// base est la position absolue du premier chunk de la région. Elle vient du
@@ -86,14 +112,15 @@ type Region struct {
 	base ChunkPos
 }
 
-// OpenRegion opens the region file holding chunks around (regionX, regionZ).
+// OpenRegion opens the region file at path, which must be the one holding at.
 //
 // Seul l'en-tête est lu, soit 8 Kio : savoir quels chunks existent ne demande
 // pas de les décompresser.
-func OpenRegion(path string, regionX, regionZ int) (*Region, error) {
+func OpenRegion(path string, at RegionPos) (*Region, error) {
+	name := filepath.Base(path)
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, fmt.Errorf("ouverture de %s : %w", filepath.Base(path), err)
+		return nil, fmt.Errorf("ouverture de %s : %w", name, err)
 	}
 	hdr := make([]byte, headerBytes)
 	if _, err := io.ReadFull(f, hdr); err != nil {
@@ -102,15 +129,15 @@ func OpenRegion(path string, regionX, regionZ int) (*Region, error) {
 		// lisible — Minecraft en laisse de vides. Pour l'appelant, c'est la même
 		// chose qu'une région jamais écrite, et non une panne de lecture.
 		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-			return nil, fmt.Errorf("en-tête de %s tronqué : %w", filepath.Base(path), ErrChunkAbsent)
+			return nil, fmt.Errorf("en-tête de %s tronqué : %w", name, ErrChunkAbsent)
 		}
-		return nil, fmt.Errorf("en-tête de %s : %w", filepath.Base(path), err)
+		return nil, fmt.Errorf("en-tête de %s : %w", name, err)
 	}
 	return &Region{
-		path:   path,
+		name:   name,
 		file:   f,
 		header: hdr,
-		base:   ChunkPos{X: regionX * chunksPerRegion, Z: regionZ * chunksPerRegion},
+		base:   ChunkPos{X: at.X * chunksPerRegion, Z: at.Z * chunksPerRegion},
 	}, nil
 }
 
@@ -129,14 +156,11 @@ func (r *Region) Holds(p ChunkPos) bool {
 
 // Present reports whether the region holds a chunk at p.
 func (r *Region) Present(p ChunkPos) bool {
-	if !r.Holds(p) {
-		return false
-	}
 	// Un emplacement vide est quatre octets nuls. Un offset seul ne suffit pas
 	// comme critère : les chunks commencent au secteur 2, jamais au 0, donc un
 	// offset nul assorti d'un compte ne décrit aucun chunk atteignable.
-	offset, count := r.locate(p)
-	return offset >= headerBytes/sectorSize && count != 0
+	offset, count, ok := r.locate(p)
+	return ok && offset >= headerBytes/sectorSize && count != 0
 }
 
 // PresentChunks lists the chunks the region holds, ordered by Z then X.
@@ -145,12 +169,11 @@ func (r *Region) Present(p ChunkPos) bool {
 // en absolu pour désigner le même chunk que ChunkOf. Le parcours des
 // emplacements les rend déjà triées, un emplacement valant z×32+x.
 func (r *Region) PresentChunks() []ChunkPos {
-	base := r.base
 	var out []ChunkPos
 	for slot := 0; slot < slotCount; slot++ {
 		p := ChunkPos{
-			X: base.X + slot%chunksPerRegion,
-			Z: base.Z + slot/chunksPerRegion,
+			X: r.base.X + slot%chunksPerRegion,
+			Z: r.base.Z + slot/chunksPerRegion,
 		}
 		if r.Present(p) {
 			out = append(out, p)
@@ -161,16 +184,16 @@ func (r *Region) PresentChunks() []ChunkPos {
 
 // Chunk decodes the chunk at p.
 func (r *Region) Chunk(p ChunkPos) (nbt.Compound, error) {
+	offset, count, ok := r.locate(p)
 	// Une position hors région n'est pas un chunk absent mais une erreur
 	// d'appelant : les confondre ferait passer un fichier mal choisi pour une
 	// zone jamais visitée.
-	if !r.Holds(p) {
-		return nil, fmt.Errorf("%s ne couvre pas le chunk %v", filepath.Base(r.path), p)
+	if !ok {
+		return nil, fmt.Errorf("%s ne couvre pas le chunk %v", r.name, p)
 	}
-	if !r.Present(p) {
-		return nil, fmt.Errorf("%s %v : %w", filepath.Base(r.path), p, ErrChunkAbsent)
+	if offset < headerBytes/sectorSize || count == 0 {
+		return nil, fmt.Errorf("%s %v : %w", r.name, p, ErrChunkAbsent)
 	}
-	offset, _ := r.locate(p)
 
 	head := make([]byte, chunkHeaderBytes)
 	at := int64(offset) * sectorSize
@@ -207,7 +230,16 @@ func (r *Region) Chunk(p ChunkPos) (nbt.Compound, error) {
 }
 
 // locate reads a chunk's sector offset and count from the header table.
-func (r *Region) locate(p ChunkPos) (offset uint32, count byte) {
+//
+// ok est faux pour une position hors de cette région. Le contrôle est ici et non
+// chez les appelants parce que c'est `slot` qui est permissif : il replie toute
+// position modulo 32, donc une position d'une AUTRE région désigne un emplacement
+// valide de celle-ci. Tout futur lecteur de la table — horodatages, carte des
+// secteurs — passe par ici et hérite de la vérification.
+func (r *Region) locate(p ChunkPos) (offset uint32, count byte, ok bool) {
+	if !r.Holds(p) {
+		return 0, 0, false
+	}
 	e := binary.BigEndian.Uint32(r.header[p.slot()*4:])
-	return e >> 8, byte(e & 0xff)
+	return e >> 8, byte(e & 0xff), true
 }

@@ -22,6 +22,29 @@ func regionDir(t *testing.T, name string) string {
 	return dir
 }
 
+// forgeRegion writes a one-chunk region file and opens it.
+//
+// Le chunk occupe le secteur 2, le premier libre après l'en-tête. `declared` et
+// `scheme` sont ce que les tests font varier : c'est là que se jouent les
+// rejets, le reste du fichier n'étant que du remplissage.
+func forgeRegion(t *testing.T, declared uint32, scheme byte) *Region {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "r.0.0.mca")
+	buf := make([]byte, 3*sectorSize)
+	binary.BigEndian.PutUint32(buf[0:], 2<<8|1)
+	binary.BigEndian.PutUint32(buf[headerBytes:], declared)
+	buf[headerBytes+4] = scheme
+	if err := os.WriteFile(path, buf, 0o600); err != nil {
+		t.Fatalf("écriture : %v", err)
+	}
+	r, err := OpenRegion(path, RegionPos{X: 0, Z: 0})
+	if err != nil {
+		t.Fatalf("OpenRegion : %v", err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+	return r
+}
+
 // Le décalage et non la division : celle-ci tronque vers zéro et rangerait tout
 // le quadrant négatif dans le chunk 0, ce qui ferait ouvrir la mauvaise région.
 func TestChunkOfHandlesNegatives(t *testing.T) {
@@ -52,6 +75,43 @@ func TestChunkOfHandlesNegatives(t *testing.T) {
 			t.Errorf("ChunkOf(%d, %d).FileName() = %s, attendu %s", c.x, c.z, name, c.wantFile)
 		}
 	}
+}
+
+// Around est la primitive de la marge : son décompte (2r+1)² est ce qui borne le
+// coût d'un rayon, et le centre doit s'y trouver — un rayon 0 vaut la position
+// elle-même, pas un ensemble vide.
+func TestAroundCountsAndCenters(t *testing.T) {
+	center := ChunkPos{X: 3, Z: -7}
+	for radius, want := range map[int]int{0: 1, 1: 9, 2: 25, 3: 49} {
+		got := center.Around(radius)
+		if len(got) != want {
+			t.Errorf("Around(%d) : %d chunks, attendu %d", radius, len(got), want)
+		}
+		seen := map[ChunkPos]bool{}
+		found := false
+		for _, p := range got {
+			if seen[p] {
+				t.Errorf("Around(%d) rend %v deux fois", radius, p)
+			}
+			seen[p] = true
+			if p == center {
+				found = true
+			}
+			if dx, dz := p.X-center.X, p.Z-center.Z; abs(dx) > radius || abs(dz) > radius {
+				t.Errorf("Around(%d) rend %v, hors du rayon", radius, p)
+			}
+		}
+		if !found {
+			t.Errorf("Around(%d) ne contient pas son centre %v", radius, center)
+		}
+	}
+}
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
 }
 
 // Un emplacement est l'adresse d'un chunk dans sa région : deux chunks distincts
@@ -98,7 +158,7 @@ func TestPresentChunksCountsElderland(t *testing.T) {
 	}
 	total := 0
 	for _, c := range cases {
-		r, err := OpenRegion(filepath.Join(dir, c.file), c.rx, c.rz)
+		r, err := OpenRegion(filepath.Join(dir, c.file), RegionPos{X: c.rx, Z: c.rz})
 		if err != nil {
 			t.Fatalf("OpenRegion(%s) : %v", c.file, err)
 		}
@@ -133,7 +193,7 @@ func TestPresentChunksCountsElderland(t *testing.T) {
 // remplis : un emplacement vide est un cas normal, pas une panne de lecture.
 func TestChunkAbsentOnEmptySlot(t *testing.T) {
 	dir := regionDir(t, "elderland")
-	r, err := OpenRegion(filepath.Join(dir, "r.-1.0.mca"), -1, 0)
+	r, err := OpenRegion(filepath.Join(dir, "r.-1.0.mca"), RegionPos{X: -1, Z: 0})
 	if err != nil {
 		t.Fatalf("OpenRegion : %v", err)
 	}
@@ -165,51 +225,10 @@ func TestChunkAbsentOnEmptySlot(t *testing.T) {
 	}
 }
 
-// Une longueur aberrante vient d'un fichier corrompu et doit s'arrêter là :
-// sans garde, elle devient un make() de la taille annoncée.
-func TestChunkRejectsAbsurdLength(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "r.0.0.mca")
-
-	// Un seul chunk déclaré, en secteur 2, dont l'en-tête annonce 4 Gio.
-	buf := make([]byte, 3*sectorSize)
-	binary.BigEndian.PutUint32(buf[0:], 2<<8|1)
-	binary.BigEndian.PutUint32(buf[headerBytes:], 0xffffffff)
-	buf[headerBytes+4] = 2
-	if err := os.WriteFile(path, buf, 0o600); err != nil {
-		t.Fatalf("écriture : %v", err)
-	}
-
-	r, err := OpenRegion(path, 0, 0)
-	if err != nil {
-		t.Fatalf("OpenRegion : %v", err)
-	}
-	defer func() { _ = r.Close() }()
-
-	_, err = r.Chunk(ChunkPos{X: 0, Z: 0})
-	if err == nil {
-		t.Fatal("aucune erreur sur une longueur de 4 Gio")
-	}
-	if errors.Is(err, ErrChunkAbsent) {
-		t.Errorf("erreur ErrChunkAbsent sur un chunk déclaré présent : %v", err)
-	}
-}
-
 // Une longueur nulle ne laisserait aucun octet de corps : elle est rejetée au
 // même titre qu'une longueur démesurée.
 func TestChunkRejectsZeroLength(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "r.0.0.mca")
-	buf := make([]byte, 3*sectorSize)
-	binary.BigEndian.PutUint32(buf[0:], 2<<8|1)
-	if err := os.WriteFile(path, buf, 0o600); err != nil {
-		t.Fatalf("écriture : %v", err)
-	}
-	r, err := OpenRegion(path, 0, 0)
-	if err != nil {
-		t.Fatalf("OpenRegion : %v", err)
-	}
-	defer func() { _ = r.Close() }()
+	r := forgeRegion(t, 0, 2)
 	if _, err := r.Chunk(ChunkPos{X: 0, Z: 0}); err == nil {
 		t.Fatal("aucune erreur sur une longueur nulle")
 	}
@@ -222,7 +241,7 @@ func TestOpenRegionRejectsTruncatedHeader(t *testing.T) {
 	if err := os.WriteFile(path, make([]byte, sectorSize), 0o600); err != nil {
 		t.Fatalf("écriture : %v", err)
 	}
-	if _, err := OpenRegion(path, 0, 0); err == nil {
+	if _, err := OpenRegion(path, RegionPos{X: 0, Z: 0}); err == nil {
 		t.Fatal("aucune erreur sur un en-tête tronqué")
 	}
 }
@@ -232,29 +251,18 @@ func TestOpenRegionRejectsTruncatedHeader(t *testing.T) {
 // plutôt que l'échec d'allocation qui suivrait, lequel dépend de la mémoire
 // disponible et non du code.
 func TestChunkRejectsLengthBeyondSectorCount(t *testing.T) {
-	// Un octet de plus que ce que 255 secteurs peuvent contenir.
+	// Un octet de plus que ce que 255 secteurs peuvent contenir, puis deux
+	// valeurs franchement hors de portée.
 	for _, declared := range []uint32{maxChunkBytes + 1, 1 << 24, 0xffffffff} {
-		dir := t.TempDir()
-		path := filepath.Join(dir, "r.0.0.mca")
-		buf := make([]byte, 3*sectorSize)
-		binary.BigEndian.PutUint32(buf[0:], 2<<8|1)
-		binary.BigEndian.PutUint32(buf[headerBytes:], declared)
-		buf[headerBytes+4] = 2
-		if err := os.WriteFile(path, buf, 0o600); err != nil {
-			t.Fatalf("écriture : %v", err)
-		}
-		r, err := OpenRegion(path, 0, 0)
-		if err != nil {
-			t.Fatalf("OpenRegion : %v", err)
-		}
-		_, err = r.Chunk(ChunkPos{X: 0, Z: 0})
-		if err == nil {
+		r := forgeRegion(t, declared, 2)
+		_, err := r.Chunk(ChunkPos{X: 0, Z: 0})
+		switch {
+		case err == nil:
 			t.Errorf("longueur %d : aucune erreur", declared)
-		} else if !strings.Contains(err.Error(), "longueur annoncée") {
+		case errors.Is(err, ErrChunkAbsent):
+			t.Errorf("longueur %d : ErrChunkAbsent sur un chunk déclaré présent", declared)
+		case !strings.Contains(err.Error(), "longueur annoncée"):
 			t.Errorf("longueur %d : erreur %v, attendu un rejet de la longueur", declared, err)
-		}
-		if err := r.Close(); err != nil {
-			t.Errorf("Close : %v", err)
 		}
 	}
 }
@@ -277,7 +285,7 @@ func TestPresentRejectsOffsetInsideHeader(t *testing.T) {
 	if err := os.WriteFile(path, buf, 0o600); err != nil {
 		t.Fatalf("écriture : %v", err)
 	}
-	r, err := OpenRegion(path, 0, 0)
+	r, err := OpenRegion(path, RegionPos{X: 0, Z: 0})
 	if err != nil {
 		t.Fatalf("OpenRegion : %v", err)
 	}
@@ -299,15 +307,16 @@ func TestPresentRejectsOffsetInsideHeader(t *testing.T) {
 // Un emplacement qui annonce un offset mais aucun secteur est incohérent : le
 // retenir ferait lire un chunk de longueur nulle.
 func TestPresentRejectsZeroSectorCount(t *testing.T) {
+	// Offset 2, mais zéro secteur : forgeRegion ne sert pas, l'incohérence est
+	// dans la table et non dans l'en-tête du chunk.
 	path := filepath.Join(t.TempDir(), "r.0.0.mca")
 	buf := make([]byte, 3*sectorSize)
-	// Offset 2, mais zéro secteur.
 	const noSectors = 2 << 8
 	binary.BigEndian.PutUint32(buf[0:], noSectors)
 	if err := os.WriteFile(path, buf, 0o600); err != nil {
 		t.Fatalf("écriture : %v", err)
 	}
-	r, err := OpenRegion(path, 0, 0)
+	r, err := OpenRegion(path, RegionPos{X: 0, Z: 0})
 	if err != nil {
 		t.Fatalf("OpenRegion : %v", err)
 	}
@@ -329,7 +338,7 @@ func TestPresentRejectsZeroSectorCount(t *testing.T) {
 // des emplacements et non d'un tri, et rien ne le dirait s'il se perdait.
 func TestPresentChunksIsSorted(t *testing.T) {
 	dir := regionDir(t, "elderland")
-	r, err := OpenRegion(filepath.Join(dir, "r.0.0.mca"), 0, 0)
+	r, err := OpenRegion(filepath.Join(dir, "r.0.0.mca"), RegionPos{X: 0, Z: 0})
 	if err != nil {
 		t.Fatalf("OpenRegion : %v", err)
 	}
@@ -348,19 +357,17 @@ func TestPresentChunksIsSorted(t *testing.T) {
 }
 
 func TestOpenRegionFailsWithoutFile(t *testing.T) {
-	_, err := OpenRegion(filepath.Join(t.TempDir(), "r.0.0.mca"), 0, 0)
+	_, err := OpenRegion(filepath.Join(t.TempDir(), "r.0.0.mca"), RegionPos{})
 	if !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("erreur %v, attendu fs.ErrNotExist", err)
 	}
 }
 
 // Un emplacement se calcule modulo 32 : la position d'une autre région tombe sur
-// un emplacement valide de celle-ci, et serait lue dans le mauvais fichier. Le
-// cas n'est pas théorique — les 118 chunks de la région 1,0 se déclaraient
-// présents dans r.0.0.mca.
+// un emplacement valide de celle-ci, et serait lue dans le mauvais fichier.
 func TestRegionRefusesForeignPositions(t *testing.T) {
 	dir := regionDir(t, "elderland")
-	r, err := OpenRegion(filepath.Join(dir, "r.0.0.mca"), 0, 0)
+	r, err := OpenRegion(filepath.Join(dir, "r.0.0.mca"), RegionPos{X: 0, Z: 0})
 	if err != nil {
 		t.Fatalf("OpenRegion : %v", err)
 	}
@@ -414,7 +421,7 @@ func TestEmptyRegionFileReadsAsAbsent(t *testing.T) {
 			t.Fatalf("écriture : %v", err)
 		}
 
-		if _, err := OpenRegion(path, 0, 0); !errors.Is(err, ErrChunkAbsent) {
+		if _, err := OpenRegion(path, RegionPos{X: 0, Z: 0}); !errors.Is(err, ErrChunkAbsent) {
 			t.Errorf("OpenRegion sur %d octets : erreur %v, attendu ErrChunkAbsent", size, err)
 		}
 
@@ -434,21 +441,8 @@ func TestEmptyRegionFileReadsAsAbsent(t *testing.T) {
 // fichier .mcc. Le corps ne contient alors rien : sans refus explicite, l'erreur
 // est celle d'un NBT tronqué, qu'on prendrait pour une corruption.
 func TestChunkRejectsExternalStorage(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "r.0.0.mca")
-	buf := make([]byte, 3*sectorSize)
-	binary.BigEndian.PutUint32(buf[0:], 2<<8|1)
-	binary.BigEndian.PutUint32(buf[headerBytes:], 1)
-	buf[headerBytes+4] = 2 | 0x80
-	if err := os.WriteFile(path, buf, 0o600); err != nil {
-		t.Fatalf("écriture : %v", err)
-	}
-	r, err := OpenRegion(path, 0, 0)
-	if err != nil {
-		t.Fatalf("OpenRegion : %v", err)
-	}
-	defer func() { _ = r.Close() }()
-
-	_, err = r.Chunk(ChunkPos{X: 0, Z: 0})
+	r := forgeRegion(t, 1, 2|0x80)
+	_, err := r.Chunk(ChunkPos{X: 0, Z: 0})
 	if err == nil {
 		t.Fatal("aucune erreur sur un chunk stocké hors région")
 	}
@@ -468,7 +462,7 @@ func TestReadNeverModifiesTheSave(t *testing.T) {
 
 	w := OpenWorld(dir)
 	read := 0
-	for _, p := range ChunkOf(0, 0).neighbours(2) {
+	for _, p := range (ChunkPos{X: 0, Z: 0}).Around(2) {
 		if _, err := w.Chunk(p); err == nil {
 			read++
 		}
@@ -477,7 +471,7 @@ func TestReadNeverModifiesTheSave(t *testing.T) {
 		file   string
 		rx, rz int
 	}{{"r.-1.0.mca", -1, 0}, {"r.0.0.mca", 0, 0}, {"r.0.2.mca", 0, 2}} {
-		r, err := OpenRegion(filepath.Join(dir, c.file), c.rx, c.rz)
+		r, err := OpenRegion(filepath.Join(dir, c.file), RegionPos{X: c.rx, Z: c.rz})
 		if err != nil {
 			t.Fatalf("OpenRegion(%s) : %v", c.file, err)
 		}
@@ -507,11 +501,6 @@ func TestReadNeverModifiesTheSave(t *testing.T) {
 	if len(after) != len(before) {
 		t.Errorf("%d fichiers après lecture, %d avant", len(after), len(before))
 	}
-}
-
-// neighbours gives p and the chunks within radius of it.
-func (p ChunkPos) neighbours(radius int) []ChunkPos {
-	return ChunksAround([]BlockPos{{X: p.X * 16, Z: p.Z * 16}}, radius)
 }
 
 func fingerprint(t *testing.T, root string) map[string]string {

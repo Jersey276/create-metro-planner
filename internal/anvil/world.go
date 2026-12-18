@@ -17,23 +17,22 @@ import (
 // fois relirait son en-tête de 8 Kio pour rien.
 type World struct {
 	dir     string
-	regions map[[2]int]*Region
-	// opened compte les appels à OpenRegion, et non les fichiers encore ouverts :
-	// c'est ce qui permet à un test de voir qu'une région n'est ouverte qu'une fois.
-	// Sans cela, un fichier rouvert à chaque chunk écraserait son entrée dans
-	// regions, et la fuite de descripteurs passerait inaperçue.
+	regions map[RegionPos]*Region
+	// Compte les appels à OpenRegion, et non les fichiers encore ouverts : un
+	// fichier rouvert écrase son entrée dans regions, où la fuite ne se voit donc
+	// pas.
 	opened int
 	// missing retient les régions absentes, pour ne pas retenter os.Open à
 	// chaque chunk d'une zone jamais visitée par un joueur.
-	missing map[[2]int]bool
+	missing map[RegionPos]bool
 }
 
 // OpenWorld prepares to read the region files of dir, without opening any.
 func OpenWorld(dir string) *World {
 	return &World{
 		dir:     dir,
-		regions: map[[2]int]*Region{},
-		missing: map[[2]int]bool{},
+		regions: map[RegionPos]*Region{},
+		missing: map[RegionPos]bool{},
 	}
 }
 
@@ -64,24 +63,23 @@ func (w *World) Chunk(p ChunkPos) (nbt.Compound, error) {
 
 // region returns the open region file holding p.
 func (w *World) region(p ChunkPos) (*Region, error) {
-	rx, rz := p.Region()
-	key := [2]int{rx, rz}
+	key := p.Region()
 	if w.missing[key] {
-		return nil, fmt.Errorf("région %d,%d : %w", rx, rz, ErrChunkAbsent)
+		return nil, fmt.Errorf("région %d,%d : %w", key.X, key.Z, ErrChunkAbsent)
 	}
 	if r, ok := w.regions[key]; ok {
 		return r, nil
 	}
 
 	w.opened++
-	r, err := OpenRegion(filepath.Join(w.dir, p.FileName()), rx, rz)
+	r, err := OpenRegion(filepath.Join(w.dir, p.FileName()), key)
 	if err != nil {
 		// Une région absente ou vide est le cas normal d'une zone jamais visitée :
 		// elle est retenue comme telle, pour ne pas retenter os.Open à chaque chunk,
 		// et non remontée comme une panne de lecture.
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, ErrChunkAbsent) {
 			w.missing[key] = true
-			return nil, fmt.Errorf("région %d,%d : %w", rx, rz, ErrChunkAbsent)
+			return nil, fmt.Errorf("région %d,%d : %w", key.X, key.Z, ErrChunkAbsent)
 		}
 		return nil, err
 	}
@@ -94,24 +92,18 @@ type BlockPos struct {
 	X, Y, Z int
 }
 
-// ChunksAround gives the chunks covering a set of positions, plus a margin of
-// radius chunks around each, deduplicated and in a stable order.
+// ChunksAround gives the chunks covering a set of block positions, plus a margin
+// of radius chunks around each, deduplicated and ordered by Z then X.
 //
-// La marge n'est pas une précaution : elle est nécessaire. Les positions de
-// create_tracks.dat sont approximatives — quand BlockEntityPos manque,
-// l'extracteur replie sur la position du tronçon, qui désigne la voie et non le
-// bloc posé à côté. Mesuré sur l'extrait : jusqu'à 20 blocs d'écart, soit un
-// chunk, sur 5 gares de 9.
-//
-// Un rayon de 1 couvre donc le cas relevé ; au-delà, le coût croît en (2r+1)².
+// La marge existe parce que les positions que reçoit ce paquet sont
+// approximatives — pourquoi elles le sont relève de l'appelant, qui les produit,
+// et non du format. Le coût croît en (2r+1)², d'où un paramètre plutôt qu'une
+// marge figée.
 func ChunksAround(positions []BlockPos, radius int) []ChunkPos {
 	seen := map[ChunkPos]bool{}
 	for _, b := range positions {
-		c := ChunkOf(b.X, b.Z)
-		for dz := -radius; dz <= radius; dz++ {
-			for dx := -radius; dx <= radius; dx++ {
-				seen[ChunkPos{X: c.X + dx, Z: c.Z + dz}] = true
-			}
+		for _, p := range ChunkOf(b.X, b.Z).Around(radius) {
+			seen[p] = true
 		}
 	}
 	out := make([]ChunkPos, 0, len(seen))
