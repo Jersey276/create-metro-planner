@@ -11,6 +11,6 @@
 // # Hors périmètre : la capacité
 //
 // Les places, les emplacements de stockage et les rôles de wagon demandent de
-// parcourir Entity/Contraption bloc par bloc — 55 037 blocs sur Midway. C'est le
-// travail du lot 2, et la contraption n'est jamais chargée ici.
+// parcourir Entity/Contraption bloc par bloc, ce qui est coûteux : la
+// contraption n'est jamais chargée ici.
 package trains

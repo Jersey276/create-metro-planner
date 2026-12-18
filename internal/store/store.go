@@ -15,8 +15,7 @@ import (
 // self-contained.
 //
 // Le fichier vit dans ce paquet parce que go:embed ne peut pas remonter hors du
-// dossier de son paquet, et que l'exécutable doit porter son schéma — même
-// principe que les ressources de l'interface web (décision D-02 du lot 0).
+// dossier de son paquet, et que l'exécutable doit porter son schéma.
 //
 //go:embed schema.sql
 var schemaSQL string
@@ -81,8 +80,7 @@ func createWith(path, ddl string) (*DB, error) {
 //
 // Un schéma appliqué à moitié n'a aucun sens : soit le projet est utilisable,
 // soit il n'existe pas. La transaction le garantit, et accessoirement SQLite n'a
-// plus qu'une écriture synchrone à faire au lieu de 48 — mesuré le 16/12/2026,
-// 213 ms sans transaction contre 12,5 ms avec.
+// plus qu'une écriture synchrone à faire au lieu d'une par table.
 //
 // Le SQL est passé en argument plutôt que lu dans schemaSQL, pour que la recette
 // puisse éprouver le nettoyage après échec avec un schéma volontairement fautif.
@@ -129,10 +127,10 @@ func open(path string) (*DB, error) {
 //
 // foreign_keys doit être demandé ici, dans le DSN, et non par un PRAGMA après
 // coup : database/sql tient un pool, et un PRAGMA exécuté une fois ne vaut que
-// pour la connexion qui l'a reçu. Mesuré le 16/12/2026 — sans ce réglage, trois
-// connexions sur quatre ont foreign_keys = 0, et les 27 clés étrangères du
-// schéma ne protègent plus rien dès que deux requêtes sont en vol. Le pilote
-// rejoue les pragmas du DSN sur chaque nouvelle connexion.
+// pour la connexion qui l'a reçu. Sans ce réglage, la plupart des connexions
+// ont foreign_keys = 0, et les clés étrangères du schéma ne protègent plus rien
+// dès que deux requêtes sont en vol. Le pilote rejoue les pragmas du DSN sur
+// chaque nouvelle connexion.
 func dsn(path string) string {
 	return "file:" + url.PathEscape(path) +
 		"?_pragma=foreign_keys(1)" +
@@ -149,6 +147,6 @@ func (db *DB) Close() error {
 
 // SQL exposes the underlying handle for the extractors to come.
 //
-// Les extracteurs du lot 1 écrivent chacun dans leurs tables ; leur donner le
-// handle évite de deviner dès maintenant les méthodes dont ils auront besoin.
+// Les extracteurs écrivent chacun dans leurs tables ; leur donner le handle
+// évite de deviner dès maintenant les méthodes dont ils auront besoin.
 func (db *DB) SQL() *sql.DB { return db.sql }

@@ -18,9 +18,8 @@ import (
 // La borne porte sur les octets alloués, non sur le nombre d'éléments : un
 // élément de liste pèse 16 octets (une interface) là où un TAG_Byte_Array en
 // pèse 1. Un plafond unique en éléments laissait donc 12 octets d'entrée
-// réserver 1 Gio — mesuré le 15/12/2026. Les 64 Mio ci-dessous restent très
-// au-dessus du réel de F1 : le plus gros tableau de Midway fait 13 336 entrées
-// (53 Ko) et la plus longue liste 3 334.
+// réserver 1 Gio. Les 64 Mio ci-dessous restent très au-dessus de ce que les
+// sauvegardes contiennent réellement.
 const (
 	maxAllocBytes = 1 << 26 // 64 Mio par tableau ou liste
 	maxDepth      = 512     // imbrication : le réel ne dépasse pas 10
@@ -44,7 +43,7 @@ var ErrDepthExceeded = errors.New("nbt: imbrication trop profonde")
 // un compound `data`. Déplier ici plutôt que de le laisser à l'appelant évite le
 // piège de l'oubli, qui ne produit pas une erreur mais un « champ absent »
 // trompeur sur une donnée pourtant présente — et ferait conclure à tort
-// « déclaré sans données » (décision D-03). L'absence d'enveloppe est signalée
+// « déclaré sans données ». L'absence d'enveloppe est signalée
 // plutôt que tolérée en silence.
 //
 // Pour un fichier sans enveloppe, voir ReadNBTFile.
@@ -127,8 +126,8 @@ func Read(r io.Reader) (Compound, error) {
 // Or gzip ne compare son CRC qu'une fois arrivé à EOF : sans cette lecture, une
 // sauvegarde corrompue se décode en succès et ses voies manquantes passent pour
 // de vraies absences — précisément le « champ absent » trompeur que ReadDatFile
-// est là pour écarter. Mesuré le 15/12/2026 : deux octets de CRC retournés, ou
-// le trailer ôté, rendaient err = nil et un contenu complet.
+// est là pour écarter : deux octets de CRC retournés, ou le trailer ôté,
+// rendent sinon err = nil et un contenu complet.
 //
 // Les octets en trop sont refusés dans la foulée : sur les cinq fichiers des
 // deux maps, la racine finit exactement avec le flux. En lire après elle
@@ -138,8 +137,8 @@ func finish(src *bufio.Reader, zr *gzip.Reader) error {
 	// Un octet suffit à savoir s'il reste quelque chose, et le demander amène
 	// gzip jusqu'à son trailer, donc à vérifier son CRC. C'est ce Peek qui
 	// détecte les corruptions, et il les rend ici sous « fin du flux » —
-	// vérifié par mutation le 16/12/2026 : les quatre cas de R-20 passent même
-	// si le Close ci-dessous n'est pas vérifié.
+	// vérifié par mutation : les cas de corruption passent même si le Close
+	// ci-dessous n'est pas vérifié.
 	extra, err := src.Peek(1)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return fmt.Errorf("fin du flux : %w", err)
@@ -333,8 +332,7 @@ func (d *decoder) readList(depth int) (any, error) {
 //
 // Sert TAG_Int_Array et TAG_Long_Array, qui ne diffèrent que par la largeur.
 // La boucle est préférée à binary.Read sur tranche, qui va deux fois plus vite
-// mais alloue deux fois plus (mesuré sur 13 336 entrées, la taille du plus gros
-// tableau de Midway) et perdrait l'index de l'élément fautif.
+// mais alloue deux fois plus et perdrait l'index de l'élément fautif.
 func readArray[T int32 | int64](d *decoder, t TagType, read func() (T, error)) ([]T, error) {
 	// Les deux seules instanciations sont int32 et int64, que t distingue déjà :
 	// la déduire ainsi évite d'importer unsafe pour une largeur connue d'avance.
@@ -396,8 +394,8 @@ func (d *decoder) readString() (string, error) {
 	}
 	// Chemin rapide : quand la chaîne est déjà entière dans le tampon — le cas
 	// général, les noms de champs NBT faisant quelques octets —, la convertir
-	// depuis le tampon évite le make, soit une allocation sur deux. Midway
-	// contient deux millions de chaînes, d'où le détour.
+	// depuis le tampon évite le make, soit une allocation sur deux. Une grosse
+	// sauvegarde contient des millions de chaînes, d'où le détour.
 	if b, err := d.r.Peek(int(n)); err == nil {
 		s := string(b)
 		if _, err := d.r.Discard(int(n)); err != nil {

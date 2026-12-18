@@ -25,10 +25,9 @@ const (
 // save is one save being probed, and what has already been read from it.
 //
 // Deux sondes jugent sur create_tracks.dat (Create et Steam 'n' Rails). Sans ce
-// partage, le fichier était décodé deux fois : mesuré le 17/12/2026 sur Midway,
-// 1,4 Mio gzippé, 264 ms et 282 Mio par décodage — soit la moitié du coût de
-// Detect dépensée à relire ce qu'on venait de lire. La lecture est paresseuse
-// pour qu'une map sans ces mods n'ouvre rien.
+// partage, le fichier serait décodé deux fois, ce qui sur une grosse map coûte
+// la moitié du temps de Detect. La lecture est paresseuse pour qu'une map sans
+// ces mods n'ouvre rien.
 //
 // Le contexte ne doit pas survivre à Detect : il retient l'arbre décodé, et le
 // rendre à l'appelant garderait 282 Mio en vie.
@@ -116,8 +115,7 @@ func Detect(savePath string) ([]model.Mod, error) {
 // declaredMods reads fml/LoadingModList from level.dat.
 //
 // level.dat n'a pas l'enveloppe des .dat de data/ : sa racine porte « Data » et
-// « fml », pas « data ». ReadDatFile échouerait donc ici — vérifié le
-// 16/12/2026 sur les deux maps.
+// « fml », pas « data ». ReadDatFile échouerait donc ici.
 func declaredMods(savePath string) (map[string]string, error) {
 	root, err := nbt.ReadNBTFile(filepath.Join(savePath, "level.dat"))
 	if err != nil {
@@ -174,10 +172,9 @@ func probeCreate(s *save) (model.ModState, string) {
 
 // probeNavigator looks for the lines Navigator stores.
 //
-// Le critère porte sur TrainLines et non sur l'existence du fichier : Elderland
-// a bien les deux fichiers Navigator, dont un avec 3 trains et un journal de
-// départs, mais zéro ligne. Un critère « le fichier existe » la classerait
-// active, et l'outil chercherait des lignes qui n'existent pas.
+// Le critère porte sur TrainLines et non sur l'existence du fichier : une map
+// peut avoir les deux fichiers Navigator et zéro ligne. Un critère « le fichier
+// existe » la classerait active, et l'outil chercherait des lignes absentes.
 func probeNavigator(s *save) (model.ModState, string) {
 	root, err := nbt.ReadNBTFile(filepath.Join(s.path, "data", navigatorFile))
 	if err != nil {
@@ -194,9 +191,7 @@ func probeNavigator(s *save) (model.ModState, string) {
 //
 // Steam 'n' Rails n'a pas de fichier à lui : ses voies vivent dans
 // create_tracks.dat, reconnaissables à leur matériau. Un matériau hors du
-// domaine create: est la seule trace exploitable — relevé le 16/12/2026 :
-// Elderland n'a que create:andesite, Midway y ajoute railways:monorail,
-// railways:tieless et railways:blackstone_wide.
+// domaine create: est la seule trace exploitable.
 func probeRailways(s *save) (model.ModState, string) {
 	root, err := s.tracks()
 	if err != nil {
@@ -204,11 +199,9 @@ func probeRailways(s *save) (model.ModState, string) {
 	}
 	// Le graphe Create est bidirectionnel : chaque tronçon est inscrit sur ses
 	// deux nœuds d'extrémité, donc chaque matériau est rencontré deux fois.
-	// Compter les rencontres annoncerait 126 voies tieless là où la map en a 63.
-	// Mesuré le 17/12/2026 sur Midway : les trois matériaux railways: tombent
-	// pile sur la moitié du nombre de tronçons dédoublonnés (126→63, 20→10,
-	// 10→5), ce qui vaut mieux ici qu'un dédoublonnage par positions — la sonde
-	// n'a besoin que d'un ordre de grandeur juste, pas de la topologie.
+	// Compter les rencontres annoncerait le double. Diviser par deux vaut mieux
+	// ici qu'un dédoublonnage par positions : la sonde n'a besoin que d'un ordre
+	// de grandeur juste, pas de la topologie.
 	halved := map[string]int{}
 	for _, gv := range nbt.ListOrEmpty(root, "RailGraphs") {
 		g, ok := gv.(nbt.Compound)

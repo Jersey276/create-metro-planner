@@ -12,8 +12,8 @@
 //
 // Chaque extracteur dépendant d'un mod est isolé derrière une interface et n'est
 // appelé que si le mod est actif — c'est-à-dire déclaré ET porteur de données
-// (décision D-03). Une exception importante : les lignes ne dépendent pas de
-// Navigator, elles se déduisent des horaires Create (écart E-04).
+// . Une exception importante : les lignes ne dépendent pas de
+// Navigator, elles se déduisent des horaires Create.
 package reader
 
 import "github.com/Jersey276/create-metro-planner/internal/model"

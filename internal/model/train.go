@@ -37,7 +37,7 @@ type Train struct {
 	AutoDriven bool
 	// Electric se déduit du CONTENU des champs CEE* et jamais de leur présence :
 	// Electro Energetics les écrit dans les trains de Create même sur une map où
-	// il n'est pas utilisé (F1 §7, décision D-03).
+	// il n'est pas utilisé.
 	Electric   bool
 	PickupType PickupType
 	Carriages  []Carriage

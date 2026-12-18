@@ -10,11 +10,8 @@ import (
 	"github.com/Jersey276/create-metro-planner/internal/reader"
 )
 
-// Les clés de la section Trains de create_tracks.dat, relevées sur les deux
-// maps le 17/12/2026. Plusieurs diffèrent de ce qu'annonçait l'issue #8 : le
-// graphe est sous « Graph » et non « GraphId », et les commandes de conduite
-// sous « FrontConductor »/« BackConductor » et non « FrontControls »/
-// « BackControls ». Les regrouper ici évite qu'une chaîne nue se disperse.
+// Les clés de la section Trains de create_tracks.dat. Les regrouper ici évite
+// qu'une chaîne nue se disperse dans le code.
 const (
 	keyTrains    = "Trains"
 	keyCarriages = "Carriages"
@@ -26,9 +23,8 @@ const (
 )
 
 // Les types de capteur de courant d'Electro Energetics, portés par le TypeID
-// d'une entrée de CEEPantographs. Relevé le 17/12/2026 : seul le patin apparaît
-// sur Midway (112 entrées), le pantographe n'y est pas posé — d'où la table
-// plutôt qu'un test sur une seule valeur.
+// d'une entrée de CEEPantographs. Une table plutôt qu'un test sur une seule
+// valeur : les deux types coexistent dans le mod.
 var pickupByTypeID = map[string]model.PickupType{
 	"electroenergetics:rail_contact_shoe": model.PickupShoe,
 	"electroenergetics:pantograph":        model.PickupPantograph,
@@ -36,8 +32,8 @@ var pickupByTypeID = map[string]model.PickupType{
 
 // Extractor reads the trains of a save into the model.
 //
-// Il implémente reader.Extractor et concatène dans model.World, comme tracks
-// (décision D-20) : l'orchestrateur n'a donc aucune recopie à écrire.
+// Il implémente reader.Extractor et concatène dans model.World, comme tracks :
+// l'orchestrateur n'a donc aucune recopie à écrire.
 type Extractor struct{}
 
 // RequiredMod returns "" : les trains sont du Create nu, toujours disponible.
@@ -102,9 +98,8 @@ func parseTrain(t nbt.Compound, uuid string) model.Train {
 	return model.Train{
 		UUID: uuid,
 		Name: trainName(t),
-		// Le graphe est facultatif : un train sur 38 n'en déclare aucun sur
-		// Midway, et la colonne extrait_train.graph_uuid est nullable avec
-		// ON DELETE SET NULL pour cette raison.
+		// Le graphe est facultatif : certains trains n'en déclarent aucun, d'où
+		// une colonne nullable avec ON DELETE SET NULL.
 		GraphUUID:   nbt.GetUUIDOr(t, "", "Graph"),
 		Backwards:   nbt.GetBoolOr(t, false, "Backwards"),
 		DoubleEnded: nbt.GetBoolOr(t, false, "DoubleEnded"),

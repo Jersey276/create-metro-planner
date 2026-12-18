@@ -190,9 +190,9 @@ func GetBoolOr(c Compound, def bool, path ...string) bool {
 
 // GetUUIDOr returns the identifier at path, or def if absent or malformed.
 //
-// Un identifiant facultatif est le cas normal dans ces sauvegardes : un train
-// sur 38 ne déclare aucun graphe sur Midway, et les rattachements de ligne et de
-// groupe de gares sont nullables pour la même raison.
+// Un identifiant facultatif est le cas normal dans ces sauvegardes : certains
+// trains ne déclarent aucun graphe, et les rattachements de ligne et de groupe
+// de gares sont nullables pour la même raison.
 func GetUUIDOr(c Compound, def string, path ...string) string {
 	if v, err := GetUUID(c, path...); err == nil {
 		return v

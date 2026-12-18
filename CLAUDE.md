@@ -57,6 +57,24 @@ Chaque lot a son document `docs/lots/lot-N.md`, créé au démarrage du lot, ave
 
 Tranché le 16/12/2026 par Tristan, après les PR #20 et #21 rédigées en anglais. La
 frontière est celle du lecteur : ce que lit un contributeur de passage sur GitHub est en
-anglais, ce qui sert à conduire le projet est en français. Les commentaires du code
-suivent le français parce qu'ils portent les décisions et leurs justifications, pas la
-mécanique.
+anglais, ce qui sert à conduire le projet est en français.
+
+## Commentaires du code
+
+Un commentaire dit **ce que le code ne peut pas dire lui-même** : pourquoi un
+pointeur plutôt qu'un zéro, pourquoi un rattachement par nom, quel piège guette
+le prochain lecteur. Il ne paraphrase pas la ligne suivante.
+
+N'ont rien à faire dans le code :
+
+- **les relevés chiffrés et datés** (« 19 des 379 arrêts », « relevé le 18/12/2026 ») :
+  ils périment dès que la map change, et personne ne pense à les relire. Ils vont
+  dans `docs/exploration-maps.md`, par sujet.
+- **les renvois aux décisions** (`D-26`, `écart E-05`, `lot-0 §I`) : le document de
+  lot les porte déjà, et le code en devient illisible pour qui ne l'a pas ouvert.
+- **l'historique des corrections** (« corrigé après la revue de F4b ») : c'est ce que
+  dit `git log`.
+
+Tranché le 18/12/2026 par Tristan, après un lot 1 où les commentaires occupaient
+80 à 90 % de certaines modifications. Les `doc.go` font exception : leur rôle est
+d'exposer le contrat d'un paquet, ils sont donc faits de prose.

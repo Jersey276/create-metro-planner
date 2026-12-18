@@ -6,10 +6,9 @@ package model
 // persiste, analysis le calcule, ui l'affiche.
 type World struct {
 	Mods []Mod
-	// Dimensions est une tranche et non une map[int]string : l'index d'une
-	// dimension EST sa position dans la palette du fichier, et une map laissait
-	// croire que les deux pouvaient diverger. Le type Dimension porte les deux
-	// ensemble, ce qui rend l'invariant visible plutôt que conventionnel.
+	// Une tranche et non une map[int]string : l'index d'une dimension EST sa
+	// position dans la palette, et une map laissait croire qu'ils pouvaient
+	// diverger.
 	Dimensions   []Dimension
 	Graphs       []RailGraph
 	Stations     []Station
@@ -20,8 +19,8 @@ type World struct {
 	SignalBlocks []SignalBlock
 	Lines        []Line
 	Trains       []Train
-	// Les temps mesurés par Navigator (écart E-05). Vides sans le mod, auquel
-	// cas le lot 2 estimera les durées depuis la longueur des voies.
+	// Temps mesurés par Navigator. Vides sans le mod, auquel cas les durées sont
+	// estimées depuis la longueur des voies.
 	Measured []MeasuredTime
 	Services []TrainService
 }
@@ -38,7 +37,7 @@ func (w *World) ModState(id string) ModState {
 
 // IsModActive reports whether a mod is declared AND carries usable data.
 // C'est le seul critère qui autorise une fonction dépendante d'un mod à
-// s'activer (décision D-03) : la présence seule ne suffit pas.
+// s'activer : la présence seule ne suffit pas.
 func (w *World) IsModActive(id string) bool {
 	return w.ModState(id) == ModActive
 }

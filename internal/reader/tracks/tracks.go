@@ -9,10 +9,8 @@ import (
 	"github.com/Jersey276/create-metro-planner/internal/reader"
 )
 
-// Les clés de create_tracks.dat, relevées sur les deux maps le 16/12/2026.
-// Les noms viennent de Create ; les regrouper ici évite qu'une chaîne nue se
-// disperse dans le code et que seul ce paquet connaisse le format (contrat de
-// internal/reader).
+// Les clés de create_tracks.dat. Les noms viennent de Create ; les regrouper
+// ici évite qu'une chaîne nue se disperse dans le code.
 const (
 	keyGraphs    = "RailGraphs"
 	keySignalBlk = "SignalBlocks"
@@ -142,8 +140,7 @@ func parseStations(g nbt.Compound, graphUUID string) []model.Station {
 	for _, p := range points {
 		uuid, err := nbt.GetUUID(p, "Id")
 		if err != nil {
-			// Une gare sans identifiant n'est rattachable à rien : ni à un
-			// groupe, ni à une ligne, ni à un relevé antérieur. L'écarter vaut
+			// Une gare sans identifiant n'est rattachable à rien. L'écarter vaut
 			// mieux que de lui forger une clé qui changerait à chaque import.
 			continue
 		}
@@ -169,7 +166,7 @@ func parseSignals(g nbt.Compound, graphUUID string) []model.Signal {
 		}
 		// Les deux sens de circulation sont relevés : un signal Create est
 		// bidirectionnel, et n'en garder qu'un perdrait la moitié de la
-		// signalisation (écart E-10, tranché le 16/12/2026).
+		// signalisation.
 		out = append(out, model.Signal{
 			UUID:         uuid,
 			GraphUUID:    graphUUID,
@@ -193,11 +190,9 @@ func parseSignals(g nbt.Compound, graphUUID string) []model.Signal {
 // # Dédoublonnage
 //
 // Un graphe Create est bidirectionnel : le tronçon A↔B apparaît dans les
-// connexions de A ET dans celles de B. Mesuré le 16/12/2026 : les 12 346
-// connexions de Midway forment 6 173 paires aller-retour et zéro connexion
-// simple ; idem sur Elderland (1 062 → 531). Les garder toutes doublerait le
-// métrage de voie du réseau, c'est-à-dire fausserait d'un facteur deux tout ce
-// que l'outil est censé planifier.
+// connexions de A ET dans celles de B. Les garder toutes doublerait le métrage
+// de voie du réseau, c'est-à-dire fausserait d'un facteur deux tout ce que
+// l'outil est censé planifier.
 //
 // Le sens n'est pas perdu pour autant : un tronçon reste parcourable dans les
 // deux sens, ce que From et To ne prétendent pas trancher.
@@ -247,8 +242,7 @@ func parseEdges(g nbt.Compound, graphUUID string) []model.TrackEdge {
 // parseSignalBlocks reads the signal blocks (cantons).
 //
 // Ils vivent à la racine du fichier, hors des graphes : un canton ne déclare pas
-// le graphe auquel il appartient (vérifié le 16/12/2026 — ses seules clés sont
-// Id, Color, Fallback et Connected). Le rattachement passera par les groupes de
+// le graphe auquel il appartient. Le rattachement passera par les groupes de
 // signal des tronçons.
 func parseSignalBlocks(root nbt.Compound) []model.SignalBlock {
 	entries := nbt.ListOrEmpty(root, keySignalBlk)

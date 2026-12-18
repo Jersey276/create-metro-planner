@@ -9,15 +9,10 @@ import (
 
 // stationPos gives a platform its block position, falling back on its edge.
 //
-// Piège relevé au lot 0 : sur Elderland, une seule gare sur neuf porte un
-// BlockEntityPos renseigné ; les huit autres ont [0 0 0]. Sur Midway les 113 en
-// ont un. Cause non établie — hypothèse du chunk non chargé à la sauvegarde.
-//
-// [0 0 0] est une position parfaitement valide en Minecraft, donc le repli ne
-// peut pas se contenter de la rejeter : une gare réellement posée à l'origine
-// serait déplacée vers son edge. Le repli n'intervient donc que si la position
-// de l'edge, elle, dit autre chose — auquel cas [0 0 0] était un défaut
-// d'écriture et non une vraie position.
+// BlockEntityPos vaut parfois [0 0 0] alors que la gare est posée ailleurs.
+// Mais [0 0 0] est une position valide : la rejeter d'office déplacerait une
+// gare réellement posée à l'origine. Le repli n'intervient donc que si la
+// position de l'edge dit autre chose.
 func stationPos(p nbt.Compound) model.Position {
 	pos, ok := intArrayPos(p, "BlockEntityDimension", "BlockEntityPos")
 	if ok && !isOrigin(pos) {
@@ -36,9 +31,8 @@ func stationPos(p nbt.Compound) model.Position {
 
 // edgePos reads the position of the track a point sits on.
 //
-// Gares et signaux portent tous deux une liste Edge de deux entrées — les deux
-// extrémités du tronçon. La première suffit à localiser le point à la précision
-// d'un tronçon, ce qui est l'usage : savoir quelle région ouvrir.
+// La liste Edge porte les deux extrémités du tronçon. La première suffit à
+// localiser le point à la précision d'un tronçon, ce qui est l'usage.
 func edgePos(p nbt.Compound) model.Position {
 	for _, e := range nbt.ListOrEmpty(p, "Edge") {
 		c, ok := e.(nbt.Compound)
@@ -55,9 +49,8 @@ func edgePos(p nbt.Compound) model.Position {
 // nodePos reads a graph node's position, in half-blocks as Create stores it.
 //
 // La conversion en blocs n'est pas faite ici : la longueur d'un tronçon se
-// calcule sur les demi-blocs, puis se divise une fois (voir distance). Convertir
-// avant perdrait un demi-bloc sur presque chaque nœud, et le plus court tronçon
-// de Midway sortirait à 1,000 bloc — ce qu'une voie de Create ne mesure pas.
+// calcule sur les demi-blocs, puis se divise une fois (voir distance).
+// Convertir avant perdrait un demi-bloc sur presque chaque nœud.
 func nodePos(node nbt.Compound) (model.Position, bool) {
 	loc, err := nbt.GetCompound(node, "Location")
 	if err != nil {
@@ -72,11 +65,10 @@ func nodePos(node nbt.Compound) (model.Position, bool) {
 // BlockEntityPos : celle-ci est un BlockPos Minecraft, déjà en blocs. Les
 // convertir aussi diviserait par deux des positions correctes.
 //
-// La division est entière et perd donc le demi-bloc : 5 938 des 6 135 nœuds de
-// Midway ont une coordonnée impaire. C'est assumé pour une position de bloc —
-// model.Position est en entiers, et l'usage est de savoir quelle région ouvrir,
-// ce qu'un demi-bloc ne change pas. Les longueurs, elles, sont calculées avant
-// division (voir distance) et gardent la précision.
+// La division est entière et perd le demi-bloc. C'est assumé pour une position
+// de bloc : model.Position est en entiers, et l'usage est de savoir quelle
+// région ouvrir. Les longueurs sont calculées avant division (voir distance)
+// et gardent la précision.
 func toBlocks(p model.Position) model.Position {
 	return model.Position{
 		X:            p.X / halfBlocksPerBlock,
@@ -106,9 +98,9 @@ func intArrayPos(c nbt.Compound, dimKey, posKey string) (model.Position, bool) {
 
 // isOrigin reports whether a position is [0 0 0].
 //
-// Ce n'est pas « invalide » : c'est une position valide qui se trouve être aussi
-// ce qu'écrit Create quand il n'a pas la vraie. Seule la confrontation à une
-// autre source permet de trancher — voir stationPos.
+// Ce n'est pas « invalide » : c'est une position valide qui est aussi ce
+// qu'écrit Create quand il n'a pas la vraie. Seule la confrontation à une autre
+// source permet de trancher — voir stationPos.
 func isOrigin(p model.Position) bool {
 	return p.X == 0 && p.Y == 0 && p.Z == 0
 }
@@ -132,12 +124,10 @@ func connTarget(nodes []any, conn nbt.Compound) (model.Position, bool) {
 
 // signalGroup reads the signal group a track section belongs to.
 //
-// Relevé du 16/12/2026, contre ce qu'annonçait l'issue : la clé est
-// SignalGroup sur 11 304 des 12 346 tronçons de Midway, tandis que PassiveGroup
-// n'apparaît que 590 fois — et jamais les deux sur le même tronçon. Les deux
-// clés étant exclusives, un repli ordonné est le bon mécanisme : « lis celle qui
-// est là », et non « rustine le cas où la première manque ». L'exclusivité est
-// gardée par TestSignalGroupPrefersActiveGroup, qui échoue si elle cesse.
+// Deux clés possibles, SignalGroup et PassiveGroup, jamais les deux sur le même
+// tronçon. Étant exclusives, un repli ordonné est le bon mécanisme : « lis celle
+// qui est là », et non « rustine le cas où la première manque ». L'exclusivité
+// est gardée par TestSignalGroupPrefersActiveGroup, qui échoue si elle cesse.
 func signalGroup(conn nbt.Compound) string {
 	ed, err := nbt.GetCompound(conn, "EdgeData", "Signals")
 	if err != nil {
@@ -153,24 +143,15 @@ func signalGroup(conn nbt.Compound) string {
 
 // halfBlocksPerBlock is the unit TrackNodeLocation stores its coordinates in.
 //
-// Create range les positions de nœuds en demi-blocs : son constructeur fait
-// « Math.round(x * 2) » sur X et Z et « floor(y) * 2 » sur Y, et getLocation()
-// reconvertit en divisant par 2 (TrackNodeLocation.java, branche mc1.21.1/dev).
-// Vérifié le 17/12/2026 sur les deux maps : le rapport entre BlockEntityPos
-// d'une gare et la position de son nœud vaut 2,00 sur les trois axes, et 5 938
-// des 6 135 nœuds de Midway ont une coordonnée impaire — donc un demi-bloc.
-//
-// Sans cette conversion, toute longueur sortait au double : le réseau de Midway
-// à 185 479 au lieu de ~92 740, et le plus court tronçon à 1,00 bloc, ce qu'une
-// voie de Create ne peut pas mesurer.
+// Create range les positions de nœuds en demi-blocs (TrackNodeLocation.java).
+// Sans cette conversion, toute longueur sort au double.
 const halfBlocksPerBlock = 2
 
 // distance is the straight-line length of a track section, in blocks.
 //
 // C'est une approximation : les voies de Create sont courbes, et EdgeData porte
-// les vecteurs qui décrivent la courbe. La longueur exacte intéresse les lots 5
-// et 6 (temps de parcours) ; à distance de vol d'oiseau près, elle suffit ici à
-// ordonner les tronçons et à repérer une aberration.
+// les vecteurs qui décrivent la courbe. À distance de vol d'oiseau près, elle
+// suffit à ordonner les tronçons et à repérer une aberration.
 //
 // Les positions attendues sont en demi-blocs, telles que nodePos les rend : la
 // division par 2 porte sur le résultat en flottant, ce qui garde le demi-bloc
@@ -234,23 +215,18 @@ func uuidOr(c nbt.Compound, key string) string {
 // tilePos reads the position of the signal block actually placed in the world.
 //
 // Un point de signal porte ses blocs physiques dans Tiles1 et Tiles2, un par
-// sens, chacun un compound {Pos, Power}. Relevé le 17/12/2026 sur Midway : 227
-// signaux portent 264 tuiles — 190 à un bloc, 37 à deux — ce qui réconcilie les
-// deux comptes du lot 0.
+// sens, chacun un compound {Pos, Power}.
 //
 // Pos est un BlockPos Minecraft, déjà en blocs : il ne se convertit pas. Il
-// diffère de la position sur la voie de quelques blocs (4 à 12 en général), le
-// signal étant posé à côté du rail qu'il protège, et c'est lui qui désigne la
-// région à ouvrir au lot 6.
+// diffère de la position sur la voie de quelques blocs, le signal étant posé à
+// côté du rail qu'il protège, et c'est lui qui désigne la région à ouvrir.
 //
 // Le premier bloc non nul suffit : les deux sens d'un même signal sont des
 // blocs voisins, donc dans la même région.
 //
-// Les tuiles à [0 0 0] sont écartées comme le fait stationPos : les 18 signaux
-// d'Elderland ont tous une tuile présente mais à l'origine, exactement le défaut
-// d'écriture qui frappe les BlockEntityPos de ses gares (P-01). Sur Midway, 218
-// des 227 signaux portent une position réelle. La position sur la voie reste
-// disponible dans BlockPos quand celle-ci manque.
+// Les tuiles à [0 0 0] sont écartées comme le fait stationPos — même défaut
+// d'écriture. La position sur la voie reste disponible dans BlockPos quand
+// celle-ci manque.
 func tilePos(p nbt.Compound) model.Position {
 	for _, key := range []string{"Tiles1", "Tiles2"} {
 		for _, tv := range nbt.ListOrEmpty(p, key) {
