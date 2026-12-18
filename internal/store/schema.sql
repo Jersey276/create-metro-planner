@@ -295,7 +295,12 @@ CREATE TABLE extrait_carriage (
     seats             INTEGER,
     storage_slots     INTEGER,
     has_electric_motor INTEGER CHECK (has_electric_motor IN (0, 1)),
-    length            REAL,
+    -- Empattement : la distance entre les deux bogies du wagon
+    -- (Carriages[]/Spacing). Ce n'est PAS la longueur hors tout, qui exigerait
+    -- de parcourir la contraption (lot 2) : la colonne s'appelait « length », ce
+    -- qui laissait croire le contraire. La longueur du train, elle, est dans
+    -- extrait_train.length — somme des empattements ET des écarts entre wagons.
+    wheelbase         REAL,
     PRIMARY KEY (train_uuid, position)
 ) STRICT;
 

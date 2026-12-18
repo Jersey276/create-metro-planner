@@ -188,6 +188,18 @@ func GetBoolOr(c Compound, def bool, path ...string) bool {
 	return def
 }
 
+// GetUUIDOr returns the identifier at path, or def if absent or malformed.
+//
+// Un identifiant facultatif est le cas normal dans ces sauvegardes : un train
+// sur 38 ne déclare aucun graphe sur Midway, et les rattachements de ligne et de
+// groupe de gares sont nullables pour la même raison.
+func GetUUIDOr(c Compound, def string, path ...string) string {
+	if v, err := GetUUID(c, path...); err == nil {
+		return v
+	}
+	return def
+}
+
 // ListOrEmpty returns the list at path, or an empty list if absent.
 //
 // Un repli vide plutôt que nil : une liste absente et une liste vide se
