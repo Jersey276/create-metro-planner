@@ -24,14 +24,16 @@ const (
 
 // Line is a transit line.
 //
-// Les champs Raw* portent ce que la sauvegarde dit de la ligne. Le nom et la
-// couleur AFFICHÉS sont saisis par le joueur et vivent dans saisi_line, où
-// vue_line prend la saisie d'abord et les Raw* en repli.
+// Les champs Raw* portent ce que la sauvegarde dit de la ligne : Navigator nomme
+// et colore les siennes, une ligne déduite des horaires Create n'a ni l'un ni
+// l'autre. Le nom et la couleur AFFICHÉS sont saisis par le joueur et vivent
+// dans saisi_line, où vue_line prend la saisie d'abord et les Raw* en repli.
 type Line struct {
 	UUID     string
 	Origin   LineOrigin
 	Status   LineStatus
 	RawName  string
+	RawColor string // #RRGGBB, vide hors Navigator et pour une ligne historique
 	Category string // travel_section → TrainCategory
 	Stops    []LineStop
 }
