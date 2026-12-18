@@ -15,6 +15,10 @@ type World struct {
 	Signals    []Signal
 	Lines      []Line
 	Trains     []Train
+	// Les temps mesurés par Navigator (écart E-05). Vides sans le mod, auquel
+	// cas le lot 2 estimera les durées depuis la longueur des voies.
+	Measured []MeasuredTime
+	Services []TrainService
 }
 
 // ModState returns the state of a mod, or ModAbsent when it is not listed.
