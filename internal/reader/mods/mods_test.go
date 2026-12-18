@@ -44,10 +44,10 @@ func TestDetectElderland(t *testing.T) {
 		t.Errorf("mods relevés = %d, attendu 28", len(mods))
 	}
 	want := map[string]model.ModState{
-		ModNavigator: model.ModDeclared,
-		ModElectro:   model.ModDeclared,
-		ModRailways:  model.ModDeclared,
-		ModCreate:    model.ModActive,
+		model.ModNavigator: model.ModDeclared,
+		model.ModElectro:   model.ModDeclared,
+		model.ModRailways:  model.ModDeclared,
+		model.ModCreate:    model.ModActive,
 	}
 	for id, state := range want {
 		if got := stateOf(mods, id); got != state {
@@ -70,7 +70,7 @@ func TestDetectMidway(t *testing.T) {
 	if len(mods) != 28 {
 		t.Errorf("mods relevés = %d, attendu 28", len(mods))
 	}
-	for _, id := range []string{ModCreate, ModNavigator, ModRailways, ModElectro} {
+	for _, id := range []string{model.ModCreate, model.ModNavigator, model.ModRailways, model.ModElectro} {
 		if got := stateOf(mods, id); got != model.ModActive {
 			t.Errorf("%s = %q, attendu %q", id, got, model.ModActive)
 		}
@@ -136,10 +136,10 @@ func TestEvidenceNamesSourceAndFinding(t *testing.T) {
 	// Les mods sondés nomment leur fichier source ; les autres disent
 	// explicitement qu'aucune donnée n'a été cherchée.
 	cases := map[string]string{
-		ModCreate:    "create_tracks.dat",
-		ModNavigator: "TrainLines",
-		ModRailways:  "railways:",
-		ModElectro:   "electroenergetics_infrastructure.dat",
+		model.ModCreate:    "create_tracks.dat",
+		model.ModNavigator: "TrainLines",
+		model.ModRailways:  "railways:",
+		model.ModElectro:   "electroenergetics_infrastructure.dat",
 	}
 	for id, want := range cases {
 		var got string
@@ -205,10 +205,10 @@ func TestDetectKeepsVersions(t *testing.T) {
 		t.Fatalf("Detect : %v", err)
 	}
 	want := map[string]string{
-		ModCreate:    "6.0.10",
-		ModNavigator: "1.21.1-beta-0.10.0-C6",
-		"minecraft":  "1.21.1",
-		"neoforge":   "21.1.264",
+		model.ModCreate:    "6.0.10",
+		model.ModNavigator: "1.21.1-beta-0.10.0-C6",
+		"minecraft":        "1.21.1",
+		"neoforge":         "21.1.264",
 	}
 	for _, m := range mods {
 		if w, ok := want[m.ID]; ok && m.Version != w {
@@ -228,7 +228,7 @@ func TestDetectReadsLevelDatWithoutEnvelope(t *testing.T) {
 	if len(declared) != 28 {
 		t.Errorf("mods déclarés = %d, attendu 28", len(declared))
 	}
-	if declared[ModCreate] == "" {
+	if declared[model.ModCreate] == "" {
 		t.Error("create absent ou sans version")
 	}
 }
@@ -286,7 +286,7 @@ func TestProbeRejectsCorruptSource(t *testing.T) {
 		// test l'affirme plutôt que de passer la sonde sous silence, sinon un
 		// changement de critère ne réveillerait personne.
 		want := model.ModDeclared
-		if name == ModElectro {
+		if name == model.ModElectro {
 			want = model.ModActive
 		}
 		if state != want {

@@ -13,22 +13,6 @@ import (
 	"github.com/Jersey276/create-metro-planner/internal/nbt"
 )
 
-// Les mods dont une fonction de l'outil dépend. Les autres mods déclarés par la
-// sauvegarde sont relevés aussi, mais sans sonde : leur état reste « déclaré »,
-// ce qui est exact — l'outil ne sait rien de leurs données et n'en a pas besoin.
-//
-// Les identifiants sont ceux relevés dans fml/LoadingModList des deux maps le
-// 16/12/2026. Attention : l'issue annonçait « CEE* » pour Electro Energetics,
-// la sauvegarde dit electroenergetics.
-const (
-	ModCreate     = "create"
-	ModNavigator  = "createrailwaysnavigator"
-	ModRailways   = "railways"
-	ModElectro    = "electroenergetics"
-	ModNumismatic = "numismatics"
-	ModInteriors  = "interiors"
-)
-
 // Les fichiers de data/ que les sondes interrogent. Les nommer ici évite qu'une
 // chaîne nue se disperse entre la lecture et la justification, où elles doivent
 // rester la même.
@@ -87,12 +71,15 @@ func sourceEvidence(file string, err error) string {
 // là où l'utilisateur veut savoir ce qui a été cherché et où.
 type probe func(s *save) (model.ModState, string)
 
-// probes maps a mod id to its data test. Un mod sans sonde reste « déclaré ».
+// probes maps a mod id to its data test, par l'identifiant que model déclare.
+//
+// Un mod sans sonde reste « déclaré » : c'est exact, l'outil ne sait rien de ses
+// données et n'en a pas besoin.
 var probes = map[string]probe{
-	ModCreate:    probeCreate,
-	ModNavigator: probeNavigator,
-	ModRailways:  probeRailways,
-	ModElectro:   probeElectro,
+	model.ModCreate:    probeCreate,
+	model.ModNavigator: probeNavigator,
+	model.ModRailways:  probeRailways,
+	model.ModElectro:   probeElectro,
 }
 
 // Detect lists the mods of a save and classifies each one.
