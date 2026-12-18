@@ -65,7 +65,17 @@ Un commentaire dit **ce que le code ne peut pas dire lui-même** : pourquoi un
 pointeur plutôt qu'un zéro, pourquoi un rattachement par nom, quel piège guette
 le prochain lecteur. Il ne paraphrase pas la ligne suivante.
 
-N'ont rien à faire dans le code :
+Avant d'écrire un commentaire, vérifier qu'il n'est pas :
+
+- **une paraphrase du nom** : `// Retard accumulé, en ticks` au-dessus de
+  `DelayOffset int64` n'apprend rien. Si le nom ne suffit pas, c'est le nom
+  qu'il faut changer.
+- **une redite** : la même raison donnée sur le type, sur la fonction et dans
+  le corps. Une fois, à l'endroit le plus utile.
+- **une sur-justification** : huit lignes pour défendre un booléen, cinq pour
+  un tampon. Deux phrases suffisent presque toujours.
+
+N'ont rien à faire dans le code non plus :
 
 - **les relevés chiffrés et datés** (« 19 des 379 arrêts », « relevé le 18/12/2026 ») :
   ils périment dès que la map change, et personne ne pense à les relire. Ils vont
