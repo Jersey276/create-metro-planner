@@ -1,6 +1,8 @@
-# Exploration des données des maps (lot 0 — F1)
+# Exploration des données des maps
 
-Relevé du **12/12/2026**, sur les deux sauvegardes de `%APPDATA%/.minecraft/saves/`.
+Relevé initial du **12/12/2026** (lot 0 — F1), sur les deux sauvegardes de
+`%APPDATA%/.minecraft/saves/`, complété au fil du lot 1 : la **§11** recueille les
+mesures qui fondent le code des extracteurs.
 Lecture seule : aucun fichier de map n'a été modifié.
 
 Ce document décrit **la structure** des données. Les décomptes qui l'accompagnent sont
@@ -415,7 +417,7 @@ l'horaire Create, pas un rang d'arrêt.
 | `Id`, `Graph`, `Owner` | UUID du train, du graphe, du propriétaire |
 | `Name` | nom du train |
 | `Carriages` | liste des wagons |
-| `CarriageSpacing` | espacement entre wagons |
+| `CarriageSpacing` | **`TAG_Int_Array` de N−1 écarts** pour N wagons — voir §11 |
 | `Speed`, `TargetSpeed`, `Throttle` | vitesse courante, visée, régime |
 | `Backwards`, `DoubleEnded` | sens, train réversible |
 | `Fuel`, `IsHandcar` | énergie, draisine |
@@ -598,10 +600,13 @@ Trois états à distinguer : absent, déclaré sans données, actif.
    station ni une instruction dédiée. Le modèle le rattache au couple
    (ligne, station). Aucune des deux maps n'en contient encore : la forme des données
    se relèvera sur la map de test, sans bloquer la spécification.
-9. **Le nom et la couleur d'une ligne n'existent pas dans la sauvegarde** (L-01, L-03).
-   La recherche a couvert `data/` et `region/` : gares, groupes de gares et afficheurs
-   de quai sont tous dépourvus de référence de ligne. Ils relèvent donc de la **saisie
-   manuelle**, rattachée à l'UUID de la ligne. Plus aucune lacune ne bloque le lot 2.
+9. **Navigator nomme et colore ses lignes ; les autres sources, non** (L-01, L-03,
+   révisées le 15/12/2026 — voir §4.1, qui liste les 10 lignes de Midway avec leur
+   `Name` et leur `Color`). Une ligne déduite des horaires Create n'a ni l'un ni
+   l'autre, et une ligne historique du journal des départs n'a gardé que son UUID.
+   Le nom et la couleur **affichés** restent donc de la **saisie manuelle**, rattachée
+   à l'UUID, la valeur relevée servant de repli. Gares, groupes de gares et afficheurs
+   de quai sont, eux, dépourvus de toute référence de ligne.
 10. **Les gares sont dans `create_tracks.dat`**, pas dans les blocs du monde : le bloc
     `create:track_station` ne porte pas de nom, seulement un `Id` qui fait la jointure.
 11. **Les groupes de gares de Navigator sont exploitables** (`StationTags`) et
@@ -612,3 +617,176 @@ Trois états à distinguer : absent, déclaré sans données, actif.
     de vente Numismatics sont 136 blocs `numismatics:vendor`. Mais **ces deux
     équipements ne sont pas nécessairement rattachés à une gare** : leur prise en
     charge et leur critère de rattachement sont renvoyés aux lots 4 et 7 (L-10).
+
+---
+
+## 11. Relevés qui fondent le code des extracteurs
+
+Ces mesures justifient des choix précis dans `internal/reader` et `internal/nbt`.
+Elles vivent ici et non dans les commentaires du code, qui ne peuvent pas être
+tenus à jour quand les maps changent. **Chaque chiffre est daté : il dit ce
+qu'était la map ce jour-là, pas une propriété du format.**
+
+### 11.1 Positions en demi-blocs
+
+Create range les positions de nœuds **en demi-blocs** : son constructeur fait
+`Math.round(x * 2)` sur X et Z et `floor(y) * 2` sur Y, et `getLocation()`
+reconvertit en divisant par 2 — `TrackNodeLocation.java`, branche `mc1.21.1/dev`.
+
+Vérifié le 17/12/2026 sur les deux maps : le rapport entre le `BlockEntityPos`
+d'une gare et la position de son nœud vaut 2,00 sur les trois axes, et 5 938 des
+6 135 nœuds de Midway ont une coordonnée impaire — donc un demi-bloc.
+
+Sans cette conversion, toute longueur sortait au double : le réseau de Midway à
+185 479 blocs au lieu de ~92 740, et le plus court tronçon à 1,00 bloc, ce qu'une
+voie de Create ne peut pas mesurer.
+
+`BlockEntityPos` est en revanche un `BlockPos` Minecraft, **déjà en blocs** : le
+convertir aussi diviserait par deux des positions correctes.
+
+### 11.2 Dédoublonnage des tronçons
+
+Un graphe Create est bidirectionnel : le tronçon A↔B figure dans les connexions
+de A **et** dans celles de B. Mesuré le 16/12/2026 : les 12 346 connexions de
+Midway forment 6 173 paires aller-retour et zéro connexion simple ; idem sur
+Elderland (1 062 → 531).
+
+Conséquence pour la sonde Steam 'n' Rails : compter les rencontres de matériaux
+annoncerait le double (126 voies `tieless` là où la map en a 63). Les trois
+matériaux `railways:` tombent pile sur la moitié du nombre de tronçons
+dédoublonnés — 126→63, 20→10, 10→5, mesuré le 17/12/2026.
+
+### 11.3 Longueur d'un train
+
+`CarriageSpacing` est un **`TAG_Int_Array` de N−1 écarts** pour N wagons, et non
+une liste vide comme un premier relevé l'avait conclu : `nbt.ListOrEmpty` rend
+son défaut **en silence** sur un `TAG_Int_Array`. L'invariant N−1 tient sur les
+41 trains des deux maps, vérifié le 17/12/2026.
+
+La longueur d'un train est donc **la somme des empattements plus celle des
+écarts**. Sans les écarts, un train de 6 wagons de Midway sort à 56 blocs là où
+il en mesure 71. Sur Midway les écarts valent 3 (160 fois), 4 (5 fois) et 5
+(4 fois) — d'où une moyenne et non la première valeur.
+
+À ne pas confondre avec le `Spacing` d'un wagon, qui est son **empattement**,
+l'écart entre ses deux bogies : de 5 à 10 sur Midway, les 207 wagons ayant tous
+leurs deux bogies.
+
+### 11.4 Champs dont le nom diffère de ce qu'annonçaient les issues
+
+Relevé les 16 et 17/12/2026 sur les deux maps :
+
+| Attendu par l'issue | Réel dans la sauvegarde |
+| --- | --- |
+| `GraphId` | `Graph` |
+| `FrontControls` / `BackControls` | `FrontConductor` / `BackConductor` |
+| `FrontBlazeConductor` / `BackBlazeConductor` | n'existent dans aucune des deux maps |
+| `CEE*` (Electro Energetics) | `electroenergetics` |
+
+Les comptes que l'issue #8 attribuait à `FrontBlazeConductor` (35 et 35 sur
+Midway) sont en fait ceux de `FrontConductor` et `BackConductor`, pour 68 wagons
+ayant au moins un côté armé.
+
+### 11.5 Signaux
+
+Un signal Create est **bidirectionnel**, et les deux sens peuvent porter un type
+différent : relevé le 16/12/2026 sur Midway, 183 `ENTRY_SIGNAL` et 44
+`CROSS_SIGNAL` en sens 1, 184 et 43 en sens 2. N'en garder qu'un perdrait la
+moitié de la signalisation.
+
+Les blocs physiques sont dans `Tiles1` et `Tiles2`, un par sens, chacun un
+compound `{Pos, Power}`. Relevé le 17/12/2026 sur Midway : 227 signaux portent
+264 tuiles — 190 à un bloc, 37 à deux. `Pos` diffère de la position sur la voie
+de 4 à 12 blocs, le signal étant posé à côté du rail qu'il protège.
+
+Les 18 signaux d'Elderland ont tous une tuile présente **mais à l'origine**,
+exactement le défaut d'écriture qui frappe les `BlockEntityPos` de ses gares
+(P-01). Sur Midway, 218 des 227 portent une position réelle.
+
+### 11.6 Le piège de `[0 0 0]`
+
+Sur Elderland, une seule gare sur neuf porte un `BlockEntityPos` renseigné ; les
+huit autres ont `[0 0 0]`. Sur Midway, les 113 en ont un. Cause non établie —
+hypothèse du chunk non chargé à la sauvegarde.
+
+`[0 0 0]` étant une position **parfaitement valide** en Minecraft, le repli ne
+peut pas se contenter de la rejeter : une gare réellement posée à l'origine
+serait déplacée vers son tronçon. Le repli n'intervient donc que si la position
+du tronçon, elle, dit autre chose.
+
+### 11.7 Clés exclusives du groupe de signal
+
+La clé est `SignalGroup` sur 11 304 des 12 346 tronçons de Midway, tandis que
+`PassiveGroup` n'apparaît que 590 fois — et **jamais les deux sur le même
+tronçon** (relevé du 16/12/2026, contre ce qu'annonçait l'issue). L'exclusivité
+justifie un repli ordonné plutôt qu'une rustine ; elle est gardée par
+`TestSignalGroupPrefersActiveGroup`.
+
+### 11.8 Volumes qui dimensionnent le décodeur NBT
+
+Mesuré le 15/12/2026 : le plus gros tableau de Midway fait 13 336 entrées
+(53 Ko) et la plus longue liste 3 334. Le plafond de 64 Mio porte sur les
+**octets alloués** et non sur le nombre d'éléments, un élément de liste pesant
+16 octets (une interface) là où un `TAG_Byte_Array` en pèse 1 : un plafond unique
+en éléments laissait 12 octets d'entrée réserver 1 Gio.
+
+Midway contient environ deux millions de chaînes, d'où le chemin rapide qui
+convertit depuis le tampon au lieu d'allouer.
+
+Vérifications de corruption gzip, mesurées le 15/12/2026 : deux octets de CRC
+retournés, ou le trailer ôté, rendaient `err = nil` et un contenu complet — d'où
+le `Peek` qui force la lecture jusqu'au trailer.
+
+### 11.9 Transaction et pragmas SQLite
+
+Mesuré le 16/12/2026 : appliquer le schéma hors transaction prend 213 ms contre
+12,5 ms avec, SQLite n'ayant plus qu'une écriture synchrone à faire au lieu
+de 48.
+
+`foreign_keys` doit être demandé **dans le DSN** et non par un `PRAGMA` après
+coup : `database/sql` tient un pool, et un `PRAGMA` exécuté une fois ne vaut que
+pour la connexion qui l'a reçu. Sans ce réglage, trois connexions sur quatre ont
+`foreign_keys = 0`, et les 27 clés étrangères du schéma ne protègent plus rien
+dès que deux requêtes sont en vol.
+
+### 11.10 Volumes Navigator
+
+Relevé le 18/12/2026 :
+
+| | Elderland | Midway |
+| --- | --- | --- |
+| Groupes de gares | 0 | 27 |
+| Quais dans les groupes | 0 | 82 |
+| Lignes | 0 | 12 (10 actives + 2 historiques) |
+| Arrêts mesurés | 3 | 376 |
+| Services de train | 1 | 30 |
+
+Points structurants :
+
+- Les sections sont des **compounds indexés par UUID**, pas des `TAG_List` comme
+  celles de `create_tracks.dat`. Le champ `Id` interne concorde avec la clé sur
+  les 27 groupes et les 31 trains, zéro écart.
+- `Leg/Reference` vaut **−1** tant que le trajet n'a jamais été chronométré : 19
+  des 379 arrêts. `TotalDuration` de même, sur 4 des 31 trains.
+- L'équivalence « jamais mesuré ⇔ zéro visite » est **fausse** : un arrêt
+  d'Elderland porte `visits=1` avec `Reference=-1`.
+- Les clés de `Stops` sont des **index d'horaire non contigus**, sur les 30
+  trains de Midway, index maximum 18 pour au plus 15 arrêts.
+- Midway compte **38 trains** dans `create_tracks.dat` pour **30** dans
+  `train_data.nbt` : un train peut exister côté Create sans exister côté
+  Navigator.
+- Les noms ne sont **jamais** entre guillemets, sur 10 lignes, 27 groupes et
+  82 quais — contrairement aux noms de trains de Create.
+- L'alpha de `Color` vaut `0xFF` sur les 10 lignes : il est masqué, pas rendu.
+
+### 11.11 Wagons et contraptions
+
+Les places, emplacements de stockage et rôles de wagon demandent de parcourir
+`Entity/Contraption` bloc par bloc — 55 037 blocs sur Midway. C'est pourquoi la
+contraption n'est jamais chargée par l'extracteur de trains.
+
+Électrification, relevé du 17/12/2026 sur Midway : 29 trains ont un moteur et 28
+ont aussi un capteur de courant ; les 2 qui n'ont qu'un moteur restent
+électriques, sans type de captage. Seul le patin apparaît (112 entrées de
+`CEEPantographs`), le pantographe n'étant posé sur aucune des deux maps — d'où
+une table de correspondance plutôt qu'un test sur une seule valeur.

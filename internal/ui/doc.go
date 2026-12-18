@@ -1,6 +1,6 @@
 // Package ui serves the local web interface.
 //
-// Technologie fixée par la décision D-02 : serveur HTTP sur 127.0.0.1,
+// Technologie fixée : serveur HTTP sur 127.0.0.1,
 // ressources embarquées par embed.FS, navigateur du système comme afficheur.
 // Sans cadriciel JavaScript ni étape de construction front — le dépôt reste un
 // projet Go pur.

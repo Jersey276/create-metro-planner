@@ -16,15 +16,8 @@ import (
 // accélérations, freinages et attentes aux signaux comprises. C'est une donnée
 // qu'aucune estimation ne reproduit, d'où la règle « la mesure prime,
 // l'estimation est un repli ».
-//
-// Relevé du 18/12/2026 : Midway porte 30 trains pour 376 arrêts mesurés, jusqu'à
-// 109 visites par arrêt. Elderland en porte un seul, à 3 arrêts et 1 visite —
-// son global_settings est vide, mais son train_data ne l'est pas, ce qui montre
-// que les deux fichiers s'évaluent séparément.
-//
-// Les 30 trains de Navigator correspondent tous à un train de create_tracks.dat,
-// qui en compte 38 : un train que Navigator ignore n'est pas une anomalie, c'est
-// un train sans horaire suivi.
+// Un train que Navigator ignore n'est pas une anomalie : c'est un train sans
+// horaire suivi.
 func parseMeasured(trainData nbt.Compound) ([]model.MeasuredTime, []model.TrainService, error) {
 	trains, err := nbt.GetCompound(trainData, keyTrains)
 	if err != nil {
@@ -38,8 +31,7 @@ func parseMeasured(trainData nbt.Compound) ([]model.MeasuredTime, []model.TrainS
 		if err != nil {
 			return nil, nil, fmt.Errorf("navigator: %s/%s : %w", keyTrains, uuid, err)
 		}
-		// La clé du compound est l'UUID du train, et TrainId porte le même :
-		// vérifié le 18/12/2026, zéro écart sur les 31 trains des deux maps.
+		// La clé du compound porte l'UUID du train, que TrainId répète.
 		services = append(services, model.TrainService{
 			TrainUUID:     uuid,
 			TotalDuration: measuredTicks(t, "TotalDuration"),
@@ -58,10 +50,9 @@ func parseMeasured(trainData nbt.Compound) ([]model.MeasuredTime, []model.TrainS
 
 // parseStops reads one train's measured stops, ordered by schedule index.
 //
-// Stops est un compound dont les clés sont les index de l'horaire ÉCRITS EN
-// TEXTE, et ces index ne sont pas contigus : les 30 trains de Midway en ont tous
-// des trous (relevé du 18/12/2026, index maximum 18 pour au plus 15 arrêts). Les
-// trier comme des chaînes donnerait 0, 1, 10, 11, 2… d'où la conversion.
+// Stops est un compound dont les clés sont les index de l'horaire écrits en
+// TEXTE, et ces index ne sont pas contigus : les trier comme des chaînes
+// donnerait 0, 1, 10, 11, 2… d'où la conversion.
 func parseStops(t nbt.Compound, trainUUID string) ([]model.MeasuredTime, error) {
 	stops, err := nbt.GetCompound(t, "Stops")
 	if err != nil {
@@ -88,40 +79,30 @@ func parseStops(t nbt.Compound, trainUUID string) ([]model.MeasuredTime, error) 
 			ScheduleIndex: idx,
 			StationName:   nbt.GetStringOr(s, "", "Station"),
 			DwellTicks:    nbt.GetIntOr(s, 0, "Dwell"),
-			// Leg est un compound à trois clés — History, Reference, Seeded — et
-			// c'est Reference qui porte la mesure retenue. History est un
-			// TAG_Int_Array vide sur les deux maps : Navigator le vide une fois
-			// la référence établie.
+			// Leg porte History, Reference et Residual : c'est Reference qui
+			// porte la mesure retenue, History étant vidé une fois la référence
+			// établie.
 			LegTicks: measuredTicks(s, "Leg", "Reference"),
 			Visits:   int(nbt.GetIntOr(s, 0, "Visits")),
 		})
 	}
-	// Trié par index de l'horaire, et non par clé textuelle : sortedKeys les rend
-	// dans l'ordre lexicographique (0, 1, 10, 11, 2…), qui n'est pas celui du
-	// parcours. C'est l'ordre du parcours qui a un sens pour un temps de trajet.
+	// Trié par index de l'horaire et non par clé textuelle, qui rangerait les
+	// arrêts dans un ordre sans rapport avec le parcours.
 	sort.Slice(out, func(i, j int) bool { return out[i].ScheduleIndex < out[j].ScheduleIndex })
 	return out, nil
 }
 
 // measuredTicks reads a duration Navigator measures, nil when it never has.
 //
-// Navigator écrit −1 pour « pas encore chronométré », et la convention vaut pour
-// PLUSIEURS champs, pas seulement pour un : relevé du 18/12/2026, 19 des 379
-// arrêts portent Leg/Reference = −1, et 4 des 31 trains portent
-// TotalDuration = −1. Les traiter champ par champ a déjà produit une
-// incohérence — la revue du 18/12 a trouvé LegTicks normalisé et TotalDuration
-// rendu brut —, d'où une seule fonction qui décide ce que vaut −1.
+// Navigator écrit −1 pour « pas encore chronométré », sur plusieurs champs :
+// une seule fonction décide donc ce que vaut cette sentinelle.
 //
 // Le repli est nil et non 0 : « pas de mesure » et « mesuré à 0 tick » doivent
-// rester distinguables, le lot 0 §I exigeant d'afficher en permanence le
-// caractère mesuré ou estimé d'un temps (écart E-05). Les deux colonnes du
-// schéma sont nullables pour cela.
+// rester distinguables, et les colonnes du schéma sont nullables pour cela.
 //
-// Le critère est la sentinelle elle-même et NON le compte de visites, qui serait
-// pourtant tentant : l'équivalence « jamais mesuré ⇔ zéro visite » est fausse
-// dans un sens. Un arrêt d'Elderland porte visits=1 avec Leg/Reference=-1 — le
-// train y est passé une fois sans que le trajet soit retenu. Visits reste donc
-// relevé tel quel, et c'est lui qui dit quelle confiance accorder à la mesure.
+// Le critère est la sentinelle et NON le compte de visites : l'équivalence
+// « jamais mesuré ⇔ zéro visite » est fausse dans un sens, un arrêt pouvant
+// porter visits=1 avec Reference=-1.
 func measuredTicks(c nbt.Compound, path ...string) *int64 {
 	v, err := nbt.GetInt(c, path...)
 	if err != nil || v < 0 {

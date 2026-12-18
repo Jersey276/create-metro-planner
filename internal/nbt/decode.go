@@ -15,37 +15,30 @@ import (
 // absurde ; sans borne, l'allocation qui suit épuise la mémoire avant la
 // moindre vérification.
 //
-// La borne porte sur les octets alloués, non sur le nombre d'éléments : un
+// La borne porte sur les octets alloués et non sur le nombre d'éléments : un
 // élément de liste pèse 16 octets (une interface) là où un TAG_Byte_Array en
-// pèse 1. Un plafond unique en éléments laissait donc 12 octets d'entrée
-// réserver 1 Gio — mesuré le 15/12/2026. Les 64 Mio ci-dessous restent très
-// au-dessus du réel de F1 : le plus gros tableau de Midway fait 13 336 entrées
-// (53 Ko) et la plus longue liste 3 334.
+// pèse 1. Un plafond en éléments laisserait 12 octets d'entrée réserver 1 Gio.
 const (
 	maxAllocBytes = 1 << 26 // 64 Mio par tableau ou liste
 	maxDepth      = 512     // imbrication : le réel ne dépasse pas 10
 
-	// Taille d'une interface vide sur les deux cibles du projet (amd64 et
-	// arm64) : deux mots de 8 octets. Une cible 32 bits la surestimerait, ce
-	// qui rend la garde plus stricte, jamais plus permissive.
+	// Taille d'une interface vide sur amd64 et arm64. Une cible 32 bits la
+	// surestime, ce qui durcit la garde sans jamais la relâcher.
 	elemBytesAny = 16
 )
 
 // ErrDepthExceeded is returned when nesting goes beyond maxDepth.
 //
-// Un NBT bien formé n'imbrique qu'une dizaine de niveaux. Au-delà, c'est un
-// fichier forgé pour faire exploser la pile, et mieux vaut une erreur qu'un
-// dépassement.
+// Un NBT bien formé n'imbrique qu'une dizaine de niveaux : au-delà, le fichier
+// est forgé pour faire exploser la pile.
 var ErrDepthExceeded = errors.New("nbt: imbrication trop profonde")
 
 // ReadDatFile decodes a Minecraft .dat file and unwraps its "data" envelope.
 //
 // Les `.dat` enveloppent leur contenu : la racine ne porte que `DataVersion` et
-// un compound `data`. Déplier ici plutôt que de le laisser à l'appelant évite le
-// piège de l'oubli, qui ne produit pas une erreur mais un « champ absent »
-// trompeur sur une donnée pourtant présente — et ferait conclure à tort
-// « déclaré sans données » (décision D-03). L'absence d'enveloppe est signalée
-// plutôt que tolérée en silence.
+// un compound `data`. Déplier ici évite le piège de l'oubli, qui ne produit pas
+// une erreur mais un « champ absent » trompeur sur une donnée présente.
+// L'absence d'enveloppe est signalée plutôt que tolérée en silence.
 //
 // Pour un fichier sans enveloppe, voir ReadNBTFile.
 func ReadDatFile(path string) (Compound, error) {
@@ -85,9 +78,8 @@ func readFile(path string) (Compound, error) {
 
 // Read decodes NBT from r, transparently handling gzip compression.
 //
-// Les fichiers de Create sont compressés, mais le format admet les deux formes
-// et certains outils produisent du NBT nu : on reconnaît l'en-tête gzip plutôt
-// que de l'imposer.
+// Le format admet les deux formes et certains outils produisent du NBT nu :
+// l'en-tête gzip est reconnu plutôt qu'imposé.
 func Read(r io.Reader) (Compound, error) {
 	src := bufio.NewReader(r)
 
@@ -124,11 +116,9 @@ func Read(r io.Reader) (Compound, error) {
 // trailer when there is one.
 //
 // Le décodeur s'arrête au TAG_End de la racine, sans atteindre la fin du flux.
-// Or gzip ne compare son CRC qu'une fois arrivé à EOF : sans cette lecture, une
-// sauvegarde corrompue se décode en succès et ses voies manquantes passent pour
-// de vraies absences — précisément le « champ absent » trompeur que ReadDatFile
-// est là pour écarter. Mesuré le 15/12/2026 : deux octets de CRC retournés, ou
-// le trailer ôté, rendaient err = nil et un contenu complet.
+// Or gzip ne compare son CRC qu'à EOF : sans cette lecture, une sauvegarde
+// corrompue se décode en succès et ses voies manquantes passent pour de vraies
+// absences.
 //
 // Les octets en trop sont refusés dans la foulée : sur les cinq fichiers des
 // deux maps, la racine finit exactement avec le flux. En lire après elle
@@ -138,8 +128,8 @@ func finish(src *bufio.Reader, zr *gzip.Reader) error {
 	// Un octet suffit à savoir s'il reste quelque chose, et le demander amène
 	// gzip jusqu'à son trailer, donc à vérifier son CRC. C'est ce Peek qui
 	// détecte les corruptions, et il les rend ici sous « fin du flux » —
-	// vérifié par mutation le 16/12/2026 : les quatre cas de R-20 passent même
-	// si le Close ci-dessous n'est pas vérifié.
+	// vérifié par mutation : les cas de corruption passent même si le Close
+	// ci-dessous n'est pas vérifié.
 	extra, err := src.Peek(1)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return fmt.Errorf("fin du flux : %w", err)
@@ -151,10 +141,8 @@ func finish(src *bufio.Reader, zr *gzip.Reader) error {
 	if zr == nil {
 		return nil
 	}
-	// Ceinture et bretelles : aucune corruption connue n'échappe au Peek
-	// ci-dessus, mais s'appuyer sur son effet de bord serait fragile — une
-	// version de compress/gzip pourrait différer sa vérification. Le Close
-	// explicite ne coûte rien et ne dépend d'aucun détail d'implémentation.
+	// Ceinture et bretelles : s'appuyer sur l'effet de bord du Peek serait
+	// fragile, une version de compress/gzip pouvant différer sa vérification.
 	if err := zr.Close(); err != nil {
 		return fmt.Errorf("flux gzip corrompu : %w", err)
 	}
@@ -164,18 +152,16 @@ func finish(src *bufio.Reader, zr *gzip.Reader) error {
 type decoder struct {
 	r *bufio.Reader
 
-	// buf sert de tampon aux lectures d'entiers. Un tableau local y échapperait
-	// sur le tas à chaque appel — `b[:]` passe par l'interface io.Reader, ce que
-	// l'analyse d'échappement ne sait pas suivre —, soit 2,7 millions
-	// d'allocations pour lire la plus grosse map. La valeur est consommée avant
-	// tout autre appel et le décodeur n'est jamais partagé entre goroutines.
+	// Tampon des lectures d'entiers. Un tableau local échapperait sur le tas à
+	// chaque appel, `b[:]` passant par l'interface io.Reader. Sûr parce que la
+	// valeur est consommée aussitôt et que le décodeur n'est jamais partagé.
 	buf [8]byte
 }
 
 // readRoot reads the outermost tag, which NBT requires to be a compound.
 //
-// Le nom du tag racine est lu puis écarté : le format le prévoit, mais il est
-// vide sur tous les fichiers des deux maps et aucun appelant n'en a l'usage.
+// Le nom du tag racine est lu puis écarté : le format le prévoit, mais aucun
+// appelant n'en a l'usage.
 func (d *decoder) readRoot() (Compound, error) {
 	t, err := d.readTagType()
 	if err != nil {
@@ -204,9 +190,8 @@ func (d *decoder) readTagType() (TagType, error) {
 
 // readCompound reads named tags until TAG_End.
 //
-// La garde de profondeur est portée par readPayload seul : toute descente y
-// passe, et la dédoubler ici laisserait un lecteur chercher laquelle fait
-// autorité.
+// La garde de profondeur est portée par readPayload seul, par où passe toute
+// descente.
 func (d *decoder) readCompound(depth int) (Compound, error) {
 	c := make(Compound)
 	for {
@@ -223,8 +208,7 @@ func (d *decoder) readCompound(depth int) (Compound, error) {
 		}
 		v, err := d.readPayload(t, depth+1)
 		if err != nil {
-			// Le chemin du champ fautif vaut mieux qu'un décalage d'octets : il
-			// désigne la donnée, pas la position dans le flux.
+			// Le chemin du champ désigne la donnée, un décalage d'octets non.
 			return nil, fmt.Errorf("champ %q (%s) : %w", name, t, err)
 		}
 		c[name] = v
@@ -309,8 +293,7 @@ func (d *decoder) readList(depth int) (any, error) {
 	}
 
 	// Une liste vide porte souvent TAG_End comme type d'élément : c'est
-	// conforme, et fréquent dans les sauvegardes de Create (ControllingConductors
-	// est dans ce cas sur les 215 wagons des deux maps).
+	// conforme, et fréquent dans les sauvegardes de Create.
 	if et == TagEnd {
 		if n > 0 {
 			return nil, fmt.Errorf("liste de %d éléments de type TAG_End", n)
@@ -333,8 +316,7 @@ func (d *decoder) readList(depth int) (any, error) {
 //
 // Sert TAG_Int_Array et TAG_Long_Array, qui ne diffèrent que par la largeur.
 // La boucle est préférée à binary.Read sur tranche, qui va deux fois plus vite
-// mais alloue deux fois plus (mesuré sur 13 336 entrées, la taille du plus gros
-// tableau de Midway) et perdrait l'index de l'élément fautif.
+// mais alloue deux fois plus et perdrait l'index de l'élément fautif.
 func readArray[T int32 | int64](d *decoder, t TagType, read func() (T, error)) ([]T, error) {
 	// Les deux seules instanciations sont int32 et int64, que t distingue déjà :
 	// la déduire ainsi évite d'importer unsafe pour une largeur connue d'avance.
@@ -357,9 +339,8 @@ func readArray[T int32 | int64](d *decoder, t TagType, read func() (T, error)) (
 
 // readLen reads a 32-bit length and checks it against the guard limits.
 //
-// Le format autorise une longueur négative ; la refuser ici évite une
-// conversion en int qui donnerait une allocation géante ou une panique.
-// elemSize est la taille en octets d'un élément du tableau à venir, qui borne
+// Le format autorise une longueur négative ; la refuser évite une conversion en
+// int qui donnerait une allocation géante ou une panique. elemSize borne
 // l'allocation réellement demandée plutôt qu'un simple décompte.
 func (d *decoder) readLen(what string, elemSize int) (int, error) {
 	u, err := d.readUint32()
@@ -396,8 +377,8 @@ func (d *decoder) readString() (string, error) {
 	}
 	// Chemin rapide : quand la chaîne est déjà entière dans le tampon — le cas
 	// général, les noms de champs NBT faisant quelques octets —, la convertir
-	// depuis le tampon évite le make, soit une allocation sur deux. Midway
-	// contient deux millions de chaînes, d'où le détour.
+	// depuis le tampon évite le make, soit une allocation sur deux. Une grosse
+	// sauvegarde contient des millions de chaînes, d'où le détour.
 	if b, err := d.r.Peek(int(n)); err == nil {
 		s := string(b)
 		if _, err := d.r.Discard(int(n)); err != nil {

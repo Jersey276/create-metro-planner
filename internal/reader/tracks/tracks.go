@@ -9,10 +9,8 @@ import (
 	"github.com/Jersey276/create-metro-planner/internal/reader"
 )
 
-// Les clés de create_tracks.dat, relevées sur les deux maps le 16/12/2026.
-// Les noms viennent de Create ; les regrouper ici évite qu'une chaîne nue se
-// disperse dans le code et que seul ce paquet connaisse le format (contrat de
-// internal/reader).
+// Les clés de create_tracks.dat. Les noms viennent de Create ; les regrouper
+// ici évite qu'une chaîne nue se disperse dans le code.
 const (
 	keyGraphs    = "RailGraphs"
 	keySignalBlk = "SignalBlocks"
@@ -24,13 +22,8 @@ const (
 
 // Extractor reads the rail network of a save into the model.
 //
-// Il implémente reader.Extractor plutôt que de rendre un agrégat à lui : le
-// contrat du module veut que chaque extracteur remplisse model.World, et un
-// type intermédiaire par extracteur obligerait l'orchestrateur à écrire une
-// fonction de recopie par fonctionnalité (F4a, F4b, F5, F6).
-//
-// Les trains sont dans le même fichier (clé Trains) mais relèvent de F4b : les
-// lire ici mêlerait deux découpages et ferait grossir le même extracteur.
+// Les trains sont dans le même fichier (clé Trains) mais relèvent du paquet
+// trains : les lire ici ferait grossir le même extracteur.
 type Extractor struct{}
 
 // RequiredMod returns "" : les voies sont du Create nu, toujours disponible.
@@ -38,9 +31,8 @@ func (Extractor) RequiredMod() string { return "" }
 
 // Extract fills dst with the rail network. La sauvegarde n'est jamais écrite.
 //
-// Les tranches sont concaténées et non remplacées : l'orchestrateur appelle
-// plusieurs extracteurs sur le même World, et écraser ferait perdre ce qu'un
-// autre y a déjà mis.
+// Les tranches sont concaténées et non remplacées : plusieurs extracteurs
+// remplissent le même World.
 func (Extractor) Extract(s *reader.Save, dst *model.World) error {
 	root, err := nbt.ReadDatFile(filepath.Join(s.Path, "data", "create_tracks.dat"))
 	if err != nil {
@@ -51,8 +43,8 @@ func (Extractor) Extract(s *reader.Save, dst *model.World) error {
 
 // Read extracts the rail network of a save into a fresh World.
 //
-// Raccourci pour les appelants qui n'ont qu'un extracteur à lancer — les tests,
-// surtout. L'orchestrateur, lui, passe par Extractor.
+// Raccourci pour les appelants qui n'ont qu'un extracteur à lancer, les tests
+// surtout.
 func Read(savePath string) (*model.World, error) {
 	var w model.World
 	if err := (Extractor{}).Extract(&reader.Save{Path: savePath}, &w); err != nil {
@@ -64,19 +56,14 @@ func Read(savePath string) (*model.World, error) {
 // parse fills dst from the decoded file.
 //
 // Séparé d'Extract pour que les tests éprouvent la lecture du NBT sans
-// fabriquer un fichier sur disque à chaque cas.
-//
-// Le réseau est monté dans un tampon local puis versé dans dst d'un bloc : un
-// fichier à moitié lu ne doit rien laisser derrière lui, sinon l'appelant qui
-// ignore l'erreur travaille sur un World à moitié rempli sans le savoir.
+// fabriquer un fichier sur disque. Le réseau est monté dans un tampon local
+// puis versé d'un bloc : un fichier à moitié lu ne laisse rien derrière lui.
 func parse(root nbt.Compound, dst *model.World) error {
 	var w model.World
 	w.Dimensions = parseDimensions(root)
 
-	// Une liste vide ne fait pas entrer dans la boucle, et c'est voulu : un
-	// fichier sans graphe se décode très bien, c'est l'état d'une map où aucune
-	// voie n'a été posée. Ce n'est pas une erreur de lecture, et la détection
-	// des mods (F2) le signale déjà comme « déclaré ».
+	// Une liste vide est l'état normal d'une map sans voie posée, pas une
+	// erreur de lecture.
 	for i, gv := range nbt.ListOrEmpty(root, keyGraphs) {
 		g, ok := gv.(nbt.Compound)
 		if !ok {
@@ -98,8 +85,6 @@ func parse(root nbt.Compound, dst *model.World) error {
 	}
 	w.SignalBlocks = parseSignalBlocks(root)
 
-	// Concaténer et non affecter : plusieurs extracteurs remplissent le même
-	// World, et une affectation écraserait ce qu'un autre y a déjà mis.
 	dst.Dimensions = append(dst.Dimensions, w.Dimensions...)
 	dst.Graphs = append(dst.Graphs, w.Graphs...)
 	dst.Stations = append(dst.Stations, w.Stations...)
@@ -125,11 +110,8 @@ func parseDimensions(root nbt.Compound) []model.Dimension {
 		if err != nil {
 			continue
 		}
-		// Idx est la position dans le fichier, pas le rang dans la tranche :
-		// une entrée sautée laisse un trou, et renuméroter décalerait toutes les
-		// suivantes. Les positions référencent l'index du fichier, donc un
-		// décalage les ferait pointer vers la mauvaise dimension — et la clé
-		// étrangère extrait_position.dimension_idx ne retrouverait plus sa ligne.
+		// Position dans le fichier et non rang dans la tranche : renuméroter
+		// ferait pointer les positions vers la mauvaise dimension.
 		dims = append(dims, model.Dimension{Idx: i, Name: name})
 	}
 	return dims
@@ -142,8 +124,7 @@ func parseStations(g nbt.Compound, graphUUID string) []model.Station {
 	for _, p := range points {
 		uuid, err := nbt.GetUUID(p, "Id")
 		if err != nil {
-			// Une gare sans identifiant n'est rattachable à rien : ni à un
-			// groupe, ni à une ligne, ni à un relevé antérieur. L'écarter vaut
+			// Une gare sans identifiant n'est rattachable à rien. L'écarter vaut
 			// mieux que de lui forger une clé qui changerait à chaque import.
 			continue
 		}
@@ -169,7 +150,7 @@ func parseSignals(g nbt.Compound, graphUUID string) []model.Signal {
 		}
 		// Les deux sens de circulation sont relevés : un signal Create est
 		// bidirectionnel, et n'en garder qu'un perdrait la moitié de la
-		// signalisation (écart E-10, tranché le 16/12/2026).
+		// signalisation.
 		out = append(out, model.Signal{
 			UUID:         uuid,
 			GraphUUID:    graphUUID,
@@ -186,21 +167,12 @@ func parseSignals(g nbt.Compound, graphUUID string) []model.Signal {
 
 // parseEdges reads every track section of one graph, once each.
 //
-// Les tronçons sont portés par les connexions des nœuds, pas par une liste
-// dédiée : chaque nœud liste ses voisins, et chaque connexion porte l'EdgeData
-// (matériau, groupe de signal, positions).
+// Les tronçons sont portés par les connexions des nœuds et non par une liste
+// dédiée : chaque connexion porte l'EdgeData (matériau, groupe, positions).
 //
-// # Dédoublonnage
-//
-// Un graphe Create est bidirectionnel : le tronçon A↔B apparaît dans les
-// connexions de A ET dans celles de B. Mesuré le 16/12/2026 : les 12 346
-// connexions de Midway forment 6 173 paires aller-retour et zéro connexion
-// simple ; idem sur Elderland (1 062 → 531). Les garder toutes doublerait le
-// métrage de voie du réseau, c'est-à-dire fausserait d'un facteur deux tout ce
-// que l'outil est censé planifier.
-//
-// Le sens n'est pas perdu pour autant : un tronçon reste parcourable dans les
-// deux sens, ce que From et To ne prétendent pas trancher.
+// Le graphe étant bidirectionnel, le tronçon A↔B apparaît dans les connexions
+// de A ET de B : les garder toutes doublerait le métrage de voie du réseau.
+// From et To ne prétendent pas trancher le sens de circulation.
 func parseEdges(g nbt.Compound, graphUUID string) []model.TrackEdge {
 	nodes := nbt.ListOrEmpty(g, "Nodes")
 	var out []model.TrackEdge
@@ -247,8 +219,7 @@ func parseEdges(g nbt.Compound, graphUUID string) []model.TrackEdge {
 // parseSignalBlocks reads the signal blocks (cantons).
 //
 // Ils vivent à la racine du fichier, hors des graphes : un canton ne déclare pas
-// le graphe auquel il appartient (vérifié le 16/12/2026 — ses seules clés sont
-// Id, Color, Fallback et Connected). Le rattachement passera par les groupes de
+// le graphe auquel il appartient. Le rattachement passera par les groupes de
 // signal des tronçons.
 func parseSignalBlocks(root nbt.Compound) []model.SignalBlock {
 	entries := nbt.ListOrEmpty(root, keySignalBlk)
@@ -269,10 +240,8 @@ func parseSignalBlocks(root nbt.Compound) []model.SignalBlock {
 
 // pointsOfKind returns the Points entries of one kind.
 //
-// Les clés absentes et les clés présentes mais vides sont traitées pareil : sur
-// les deux maps, railways:switch, railways:buffer, railways:coupler,
-// create:observer et le penalty_anchor de Navigator existent dans la structure
-// avec zéro élément. Les lire sans supposer qu'elles sont peuplées est la règle.
+// Les clés absentes et les clés présentes mais vides sont traitées pareil :
+// elles existent dans la structure sans être forcément peuplées.
 func pointsOfKind(g nbt.Compound, kind string) []nbt.Compound {
 	raw := nbt.ListOrEmpty(g, "Points", kind)
 	out := make([]nbt.Compound, 0, len(raw))

@@ -9,9 +9,9 @@ import (
 	"github.com/Jersey276/create-metro-planner/internal/reader"
 )
 
-// Les deux fichiers de Navigator, et les clés relevées sur les deux maps le
-// 18/12/2026. Chaque section de premier niveau est un compound indexé par UUID,
-// et non une liste : la clé du compound EST l'identifiant.
+// Les deux fichiers de Navigator et leurs clés. Chaque section de premier
+// niveau est un compound indexé par UUID et non une liste : la clé EST
+// l'identifiant.
 const (
 	settingsFile  = "createrailwaysnavigator_global_settings.nbt"
 	trainDataFile = "createrailwaysnavigator_train_data.nbt"
@@ -24,16 +24,12 @@ const (
 )
 
 // Extractor reads the Navigator data of a save into the model.
-//
-// Il implémente reader.Extractor et concatène dans model.World (décision D-20).
 type Extractor struct{}
 
 // RequiredMod returns the Navigator mod id.
 //
-// Sans le mod, les deux fichiers n'existent pas — il n'y a rien à lire, et c'est
-// un cas normal, pas une erreur. L'orchestrateur n'appelle donc pas cet
-// extracteur. Les lignes d'une telle map se déduisent des horaires Create au lot
-// 2, avec l'origine « schedule » (écart E-04).
+// Sans le mod, les deux fichiers n'existent pas : l'orchestrateur n'appelle
+// alors pas cet extracteur, ce qui est un cas normal et non une erreur.
 func (Extractor) RequiredMod() string { return model.ModNavigator }
 
 // Extract fills dst with the Navigator data. La sauvegarde n'est jamais écrite.
@@ -54,8 +50,8 @@ func (Extractor) Extract(s *reader.Save, dst *model.World) error {
 
 // Read extracts the Navigator data of a save into a fresh World.
 //
-// Raccourci pour les appelants qui n'ont qu'un extracteur à lancer — les tests,
-// surtout. L'orchestrateur, lui, passe par Extractor.
+// Raccourci pour les appelants qui n'ont qu'un extracteur à lancer, les tests
+// surtout.
 func Read(savePath string) (*model.World, error) {
 	var w model.World
 	if err := (Extractor{}).Extract(&reader.Save{Path: savePath}, &w); err != nil {
@@ -66,8 +62,8 @@ func Read(savePath string) (*model.World, error) {
 
 // parse fills dst from the two decoded files.
 //
-// Le résultat est monté à part puis versé d'un bloc, comme dans tracks et
-// trains : un fichier à moitié lu ne doit rien laisser derrière lui.
+// Le résultat est monté à part puis versé d'un bloc : un fichier à moitié lu
+// ne doit rien laisser derrière lui.
 func parse(settings, trainData nbt.Compound, dst *model.World) error {
 	groups, err := parseGroups(settings)
 	if err != nil {
@@ -82,8 +78,6 @@ func parse(settings, trainData nbt.Compound, dst *model.World) error {
 		return err
 	}
 
-	// Concaténer et non affecter : plusieurs extracteurs remplissent le même
-	// World, et une affectation écraserait ce qu'un autre y a déjà mis.
 	dst.Groups = append(dst.Groups, groups...)
 	dst.Lines = append(dst.Lines, lines...)
 	dst.Measured = append(dst.Measured, measured...)

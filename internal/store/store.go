@@ -15,8 +15,7 @@ import (
 // self-contained.
 //
 // Le fichier vit dans ce paquet parce que go:embed ne peut pas remonter hors du
-// dossier de son paquet, et que l'exécutable doit porter son schéma — même
-// principe que les ressources de l'interface web (décision D-02 du lot 0).
+// dossier de son paquet, et que l'exécutable doit porter son schéma.
 //
 //go:embed schema.sql
 var schemaSQL string
@@ -34,9 +33,9 @@ type DB struct {
 
 // Create builds a new project file at path and applies the schema.
 //
-// Le fichier ne doit pas déjà exister : écraser un projet ferait perdre les
-// données saisies, que rien ne régénère. L'appelant qui veut repartir de zéro
-// supprime d'abord, explicitement.
+// Le fichier ne doit pas déjà exister : écraser un projet perdrait les données
+// saisies, que rien ne régénère. Repartir de zéro demande un effacement
+// explicite.
 func Create(path string) (*DB, error) {
 	db, err := createWith(path, schemaSQL)
 	if err != nil {
@@ -47,9 +46,8 @@ func Create(path string) (*DB, error) {
 
 // createWith builds the project file and applies ddl.
 //
-// Le schéma est un paramètre pour que la recette puisse éprouver le nettoyage
-// après échec sans toucher au schéma embarqué : c'est le seul moyen de
-// provoquer la panne tout en laissant le nettoyage au code testé.
+// Le schéma est un paramètre pour que la recette puisse provoquer une panne
+// sans toucher au schéma embarqué, le nettoyage restant au code testé.
 func createWith(path, ddl string) (*DB, error) {
 	if _, err := os.Stat(path); err == nil {
 		return nil, fmt.Errorf("store: %s existe déjà", path)
@@ -69,8 +67,8 @@ func createWith(path, ddl string) (*DB, error) {
 	}
 	if err := db.applySchema(ddl); err != nil {
 		_ = db.Close()
-		// Le fichier à moitié construit n'a aucune valeur et tromperait le
-		// prochain appel de Create, qui le verrait comme un projet existant.
+		// Un fichier à moitié construit tromperait le prochain Create, qui le
+		// verrait comme un projet existant.
 		_ = os.Remove(path)
 		return nil, err
 	}
@@ -81,11 +79,7 @@ func createWith(path, ddl string) (*DB, error) {
 //
 // Un schéma appliqué à moitié n'a aucun sens : soit le projet est utilisable,
 // soit il n'existe pas. La transaction le garantit, et accessoirement SQLite n'a
-// plus qu'une écriture synchrone à faire au lieu de 48 — mesuré le 16/12/2026,
-// 213 ms sans transaction contre 12,5 ms avec.
-//
-// Le SQL est passé en argument plutôt que lu dans schemaSQL, pour que la recette
-// puisse éprouver le nettoyage après échec avec un schéma volontairement fautif.
+// plus qu'une écriture synchrone à faire au lieu d'une par table.
 func (db *DB) applySchema(ddl string) error {
 	tx, err := db.sql.Begin()
 	if err != nil {
@@ -127,12 +121,11 @@ func open(path string) (*DB, error) {
 
 // dsn builds the connection string, pragmas included.
 //
-// foreign_keys doit être demandé ici, dans le DSN, et non par un PRAGMA après
-// coup : database/sql tient un pool, et un PRAGMA exécuté une fois ne vaut que
-// pour la connexion qui l'a reçu. Mesuré le 16/12/2026 — sans ce réglage, trois
-// connexions sur quatre ont foreign_keys = 0, et les 27 clés étrangères du
-// schéma ne protègent plus rien dès que deux requêtes sont en vol. Le pilote
-// rejoue les pragmas du DSN sur chaque nouvelle connexion.
+// foreign_keys doit être demandé dans le DSN et non par un PRAGMA après coup :
+// database/sql tient un pool, et un PRAGMA ne vaut que pour la connexion qui
+// l'a reçu, là où le pilote rejoue ceux du DSN sur chaque nouvelle connexion.
+// Sans cela les clés étrangères ne protègent plus rien dès que deux requêtes
+// sont en vol.
 func dsn(path string) string {
 	return "file:" + url.PathEscape(path) +
 		"?_pragma=foreign_keys(1)" +
@@ -149,6 +142,6 @@ func (db *DB) Close() error {
 
 // SQL exposes the underlying handle for the extractors to come.
 //
-// Les extracteurs du lot 1 écrivent chacun dans leurs tables ; leur donner le
-// handle évite de deviner dès maintenant les méthodes dont ils auront besoin.
+// Leur donner le handle évite de deviner dès maintenant les méthodes dont ils
+// auront besoin.
 func (db *DB) SQL() *sql.DB { return db.sql }

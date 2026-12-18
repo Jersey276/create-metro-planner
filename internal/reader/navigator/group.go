@@ -14,9 +14,6 @@ import (
 // Un groupe rassemble les quais d'une même gare : « Admin Office » réunit
 // « Admin Office A » et « Admin Office B ». C'est ce qui donne une gare au sens
 // voyageur, là où Create ne nomme que des quais.
-//
-// Relevé du 18/12/2026 sur Midway : 27 groupes, 82 membres, tous avec un libellé
-// de quai. Elderland en a zéro — mod déclaré, section vide (recette R-05).
 func parseGroups(settings nbt.Compound) ([]model.StationGroup, error) {
 	tags, err := nbt.GetCompound(settings, keyStationTags)
 	if err != nil {
@@ -34,10 +31,9 @@ func parseGroups(settings nbt.Compound) ([]model.StationGroup, error) {
 			return nil, err
 		}
 		out = append(out, model.StationGroup{
-			// La clé du compound est l'UUID du groupe, et le champ Id porte le
-			// même : vérifié le 18/12/2026, les 27 groupes de Midway concordent,
-			// zéro écart. La clé est retenue, étant celle par laquelle le reste
-			// du fichier référence le groupe.
+			// La clé du compound porte l'UUID, que le champ Id répète. La clé
+			// est retenue, étant celle par laquelle le fichier référence le
+			// groupe.
 			UUID:    uuid,
 			Name:    groupName(g),
 			Members: members,
@@ -49,8 +45,7 @@ func parseGroups(settings nbt.Compound) ([]model.StationGroup, error) {
 // groupName reads the display name of a group, under TagName/Name.
 //
 // Le nom est à deux niveaux — TagName est un compound qui ne contient que Name.
-// Il est brut, SANS les guillemets des noms de train : relevé le 18/12/2026, 0
-// des 27 groupes et 0 des 82 membres de Midway en portent. Les déguillemeter
+// Il est brut, SANS les guillemets des noms de train : les déguillemeter
 // abîmerait une gare légitimement nommée « Terminus ».
 func groupName(g nbt.Compound) string {
 	return nbt.GetStringOr(g, "", "TagName", "Name")
@@ -63,8 +58,7 @@ func groupName(g nbt.Compound) string {
 //
 // La lire avec ListOrEmpty donnerait un groupe à zéro quai SANS ERREUR si le
 // champ changeait de type : l'accesseur de repli confond « absent » et « d'un
-// autre type ». C'est la distinction que les sentinelles de D-08 existent pour
-// permettre, et la même famille d'erreur que D-18 et D-23.
+// autre type ».
 func parseMembers(g nbt.Compound, groupUUID string) ([]model.StationGroupMember, error) {
 	entries, err := nbt.GetList(g, keyStationData)
 	if err != nil {
@@ -79,18 +73,14 @@ func parseMembers(g nbt.Compound, groupUUID string) ([]model.StationGroupMember,
 	for _, mv := range entries {
 		m, ok := mv.(nbt.Compound)
 		if !ok {
-			// Un membre mal formé est sauté et non fatal : le groupe reste
-			// exploitable amputé d'un quai, là où un groupe sans clé ne se
-			// rattache à rien.
+			// Sauté et non fatal : le groupe reste exploitable amputé d'un quai.
 			continue
 		}
 		out = append(out, model.StationGroupMember{
 			// Navigator ne stocke QUE le nom du quai, jamais son UUID : le
-			// rattachement à extrait_station se fait donc par nom, au lot 2.
-			// Relevé le 18/12/2026 : 78 des 82 membres de Midway correspondent à
-			// une gare de create_tracks.dat, 4 non — d'où station_uuid nullable
-			// et station_name NOT NULL, qui permet de signaler l'écart au lieu
-			// de perdre le membre.
+			// rattachement se fait par nom. Tous les membres ne correspondent
+			// pas à une gare connue, d'où station_uuid nullable et
+			// station_name NOT NULL, qui signale l'écart au lieu de le perdre.
 			StationName:   nbt.GetStringOr(m, "", "Name"),
 			PlatformLabel: nbt.GetStringOr(m, "", "Platform"),
 		})
@@ -101,10 +91,9 @@ func parseMembers(g nbt.Compound, groupUUID string) ([]model.StationGroupMember,
 // sortedKeys returns a compound's keys in a stable order.
 //
 // Les sections de Navigator sont des compounds indexés par UUID, et un compound
-// est une map Go : son ordre de parcours est délibérément aléatoire. Sans tri,
-// deux lectures de la même sauvegarde rendraient les groupes et les lignes dans
-// un ordre différent, ce qui ferait apparaître des changements fantômes dans le
-// rapport d'import de F7.
+// est une map Go, dont l'ordre de parcours est aléatoire. Sans tri, deux
+// lectures de la même sauvegarde rendraient un ordre différent, ce qui ferait
+// apparaître des changements fantômes dans le rapport d'import.
 func sortedKeys(c nbt.Compound) []string {
 	out := make([]string, 0, len(c))
 	for k := range c {
