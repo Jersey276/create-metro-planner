@@ -351,9 +351,13 @@ func TestServicesCarryTheirTrainAndState(t *testing.T) {
 func TestExtractorSatisfiesTheContract(t *testing.T) {
 	var e reader.Extractor = Extractor{}
 	// Contrairement à tracks et trains, celui-ci dépend bien d'un mod : sans
-	// Navigator, ses deux fichiers n'existent pas.
-	if got := e.RequiredMod(); got != modNavigator {
-		t.Errorf("RequiredMod = %q, attendu %q", got, modNavigator)
+	// Navigator, ses deux fichiers n'existent pas. L'identifiant est écrit en
+	// clair ici, et non repris de model.ModNavigator : comparer la constante à
+	// elle-même ne dirait rien, alors que la sauvegarde, elle, nomme ce mod
+	// d'une seule façon (relevé dans fml/LoadingModList le 16/12/2026).
+	const want = "createrailwaysnavigator"
+	if got := e.RequiredMod(); got != want {
+		t.Errorf("RequiredMod = %q, attendu %q", got, want)
 	}
 
 	var w model.World

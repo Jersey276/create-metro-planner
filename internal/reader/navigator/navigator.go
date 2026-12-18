@@ -23,14 +23,6 @@ const (
 	keyDepartures  = "DepartureLog"
 )
 
-// modNavigator is the mod id this extractor needs.
-//
-// La chaîne est écrite ici plutôt que prise dans mods.ModNavigator : ce paquet
-// de constantes vit sur la branche de F2, pas encore fusionnée, et une
-// dépendance entre branches de fonctionnalité compliquerait les deux PR. À
-// remplacer par la constante à la fusion du lot.
-const modNavigator = "createrailwaysnavigator"
-
 // Extractor reads the Navigator data of a save into the model.
 //
 // Il implémente reader.Extractor et concatène dans model.World (décision D-20).
@@ -42,7 +34,7 @@ type Extractor struct{}
 // un cas normal, pas une erreur. L'orchestrateur n'appelle donc pas cet
 // extracteur. Les lignes d'une telle map se déduisent des horaires Create au lot
 // 2, avec l'origine « schedule » (écart E-04).
-func (Extractor) RequiredMod() string { return modNavigator }
+func (Extractor) RequiredMod() string { return model.ModNavigator }
 
 // Extract fills dst with the Navigator data. La sauvegarde n'est jamais écrite.
 //
