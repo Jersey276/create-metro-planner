@@ -3,7 +3,9 @@ package nbt
 import (
 	"bytes"
 	"compress/gzip"
+	"compress/zlib"
 	"errors"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -464,5 +466,115 @@ func TestReadDatFileRejectsMissingEnvelope(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "data") {
 		t.Errorf("erreur = %q, attendu qu'elle mentionne l'enveloppe « data »", err)
+	}
+}
+
+// zlibbed compresses raw the way Minecraft stores a region chunk.
+func zlibbed(t *testing.T, raw []byte, level int) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw, err := zlib.NewWriterLevel(&buf, level)
+	if err != nil {
+		t.Fatalf("niveau zlib %d : %v", level, err)
+	}
+	if _, err := zw.Write(raw); err != nil {
+		t.Fatalf("écriture zlib : %v", err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatalf("fermeture zlib : %v", err)
+	}
+	return buf.Bytes()
+}
+
+// Les chunks de region/ sont en zlib, là où les fichiers de data/ sont en gzip.
+// Tous les niveaux sont éprouvés parce que le second octet de l'en-tête en
+// dépend : le figer sur la valeur d'un relevé casserait sur une map écrite par
+// une autre version.
+func TestReadZlib(t *testing.T) {
+	for _, lvl := range []int{zlib.NoCompression, zlib.BestSpeed, 5, zlib.BestCompression, zlib.DefaultCompression} {
+		t.Run(fmt.Sprintf("niveau %d", lvl), func(t *testing.T) {
+			c, err := Read(bytes.NewReader(zlibbed(t, sampleRoot(), lvl)))
+			if err != nil {
+				t.Fatalf("Read sur flux zlib : %v", err)
+			}
+			if v := c["x"]; v != "compressé" {
+				t.Errorf("x = %#v, attendu \"compressé\"", v)
+			}
+		})
+	}
+}
+
+// Même exigence que pour gzip : un chunk corrompu doit échouer et non rendre un
+// contenu partiel, qui ferait conclure « bloc absent » sur une région amputée.
+func TestReadRejectsCorruptZlib(t *testing.T) {
+	good := zlibbed(t, sampleRoot(), zlib.DefaultCompression)
+
+	// Le trailer zlib fait 4 octets : l'Adler-32 du contenu décompressé.
+	corrupt := append([]byte(nil), good...)
+	corrupt[len(corrupt)-4] ^= 0xFF
+	corrupt[len(corrupt)-3] ^= 0xFF
+
+	cases := map[string][]byte{
+		"Adler-32 faussé": corrupt,
+		"trailer tronqué": good[:len(good)-4],
+		"trailer amputé":  good[:len(good)-2],
+		"corps tronqué":   good[:len(good)/2],
+	}
+	for name, in := range cases {
+		t.Run(name, func(t *testing.T) {
+			c, err := Read(bytes.NewReader(in))
+			if err == nil {
+				t.Fatalf("aucune erreur, contenu rendu = %#v", c)
+			}
+		})
+	}
+}
+
+// La détection ne doit pas prendre du NBT nu pour du zlib, ni l'inverse. Le
+// premier octet d'un NBT est 0x0a, dont le quartet bas vaut 10 et non 8 : c'est
+// ce qui rend les deux formats distinguables sans ambiguïté.
+func TestZlibHeaderDetection(t *testing.T) {
+	cases := []struct {
+		name string
+		b    []byte
+		want bool
+	}{
+		{"niveau par défaut", []byte{0x78, 0x9c}, true},
+		{"compression maximale", []byte{0x78, 0xda}, true},
+		{"sans compression", []byte{0x78, 0x01}, true},
+		{"niveau intermédiaire", []byte{0x78, 0x5e}, true},
+		{"NBT nu (TAG_Compound)", []byte{0x0a, 0x00}, false},
+		{"gzip", []byte{0x1f, 0x8b}, false},
+		{"deflate mais somme fausse", []byte{0x78, 0x9d}, false},
+		// 0x0a 0x0d a une somme juste ET ouvre un NBT valide : c'est le cas qui
+		// montre que la somme seule ne suffirait pas à départager les deux
+		// formats, et que le test de la méthode porte le travail.
+		{"somme juste mais pas deflate", []byte{0x0a, 0x0d}, false},
+		{"trop court", []byte{0x78}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := isZlib(c.b); got != c.want {
+				t.Errorf("isZlib(%x) = %v, attendu %v", c.b, got, c.want)
+			}
+		})
+	}
+
+	// Le cas « somme juste mais pas deflate » doit vraiment avoir une somme
+	// juste, sinon le test passerait pour la mauvaise raison.
+	if b := []byte{0x0a, 0x0d}; (int(b[0])<<8|int(b[1]))%31 != 0 {
+		t.Errorf("le cas témoin est mal construit : %x n'est pas un multiple de 31", b)
+	}
+}
+
+// Un NBT nu reste lisible : certains outils en produisent, et les fichiers de
+// Navigator ne sont pas compressés non plus.
+func TestReadUncompressedStillWorks(t *testing.T) {
+	c, err := Read(bytes.NewReader(sampleRoot()))
+	if err != nil {
+		t.Fatalf("Read sur flux nu : %v", err)
+	}
+	if v := c["x"]; v != "compressé" {
+		t.Errorf("x = %#v, attendu \"compressé\"", v)
 	}
 }
