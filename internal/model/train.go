@@ -54,7 +54,11 @@ type Carriage struct {
 	Seats            int
 	StorageSlots     int
 	HasElectricMotor bool
-	Length           float64
+	// Wheelbase est l'empattement : la distance entre les deux bogies du wagon,
+	// portée par Carriages[]/Spacing. Ce n'est PAS la longueur hors tout du
+	// wagon, qui exigerait de parcourir sa contraption (lot 2) — le nommer
+	// Length laissait croire le contraire.
+	Wheelbase float64
 }
 
 // Composition groups trains sharing the same structure. Elle n'existe pas dans
