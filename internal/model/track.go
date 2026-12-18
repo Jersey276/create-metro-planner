@@ -92,24 +92,3 @@ type SignalBlock struct {
 	UUID      string
 	GraphUUID string
 }
-
-// Dimension is one entry of the save's dimension palette.
-//
-// Les positions de create_tracks.dat référencent une dimension par son index
-// dans cette palette, jamais par son nom : sans elle, une position n'est pas
-// interprétable. Les deux maps de test n'ont qu'une dimension (overworld), mais
-// Steam 'n' Rails autorise les voies entre dimensions.
-type Dimension struct {
-	Idx  int
-	Name string // minecraft:overworld, minecraft:the_nether, ...
-}
-
-// SignalBlock is a block section: the stretch of track a single train may hold.
-//
-// Les cantons vivent à la racine de create_tracks.dat, hors des graphes, et ne
-// déclarent pas le graphe auquel ils appartiennent (relevé du 16/12/2026). Le
-// rattachement passe par les groupes de signal des tronçons.
-type SignalBlock struct {
-	UUID      string
-	GraphUUID string
-}
