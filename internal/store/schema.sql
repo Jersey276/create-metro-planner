@@ -100,6 +100,24 @@ CREATE TABLE extrait_station_group_member (
 
 -- Autres points d'infrastructure du graphe : aiguillages, heurtoirs, attelages,
 -- ancres de pénalité Navigator. Une seule table, le type distingue.
+--
+-- # Table volontairement vide à l'issue du lot 1 (écart E-09)
+--
+-- Les clés de Points qui alimenteraient cette table — railways:switch,
+-- railways:buffer, railways:coupler, create:observer et le penalty_anchor de
+-- Navigator — existent dans la structure de create_tracks.dat mais sont à ZÉRO
+-- élément sur les deux maps (relevé du 16/12/2026) : aucun aiguillage ni
+-- heurtoir nommé n'y a été posé.
+--
+-- Les nœuds de RailGraphs[]/Nodes[] ne peuvent pas la remplir à leur place : ils
+-- n'ont ni identifiant — leurs seules clés sont Location, Normal et Connections
+-- — ni type, donc rien pour uuid ni pour kind. Leur fabriquer un UUID donnerait
+-- une clé instable d'un import à l'autre, et F7 verrait 6 135 points détruits
+-- puis recréés à chaque réimport. Ils sont de toute façon déjà portés par les
+-- extrémités d'extrait_track_edge.
+--
+-- Tranché par Tristan le 16/12/2026 : la table attend une map qui pose ces
+-- points. Son absence de contenu n'est donc pas un oubli de F4a.
 CREATE TABLE extrait_track_point (
     uuid            TEXT PRIMARY KEY,
     kind            TEXT NOT NULL,   -- railways:switch, railways:buffer, ...
@@ -126,7 +144,9 @@ CREATE TABLE extrait_track_edge (
     dimension_idx   INTEGER REFERENCES extrait_dimension(idx),
     material        TEXT,             -- create:andesite, railways:monorail, ...
     length          REAL,             -- distance, pour les lots 5 et 6
-    signal_group    TEXT,             -- EdgeData/Signals/PassiveGroup
+    -- EdgeData/Signals/SignalGroup, et PassiveGroup en repli. Les deux clés ne
+    -- coexistent jamais (relevé du 16/12/2026 : 11 304 contre 590 sur Midway).
+    signal_group    TEXT,
     -- Électrification (lot 4) : renseignée seulement si Electro Energetics est actif.
     electrified     INTEGER CHECK (electrified IN (0, 1)),
     power_system    TEXT CHECK (power_system IN ('catenary', 'third_rail'))
@@ -135,15 +155,41 @@ CREATE TABLE extrait_track_edge (
 CREATE INDEX idx_edge_graph    ON extrait_track_edge(graph_uuid);
 CREATE INDEX idx_edge_material ON extrait_track_edge(material);
 
--- Signaux et cantons (lot 4). 264 signaux et 3 334 cantons sur Midway.
+-- Signaux et cantons (lot 4). 227 signaux et 3 334 cantons sur Midway.
+--
+-- Un signal Create est BIDIRECTIONNEL : il porte Type1/Type2, State1/State2 et
+-- Group1/Group2, soit un jeu complet de champs par sens de circulation. Relevé
+-- le 16/12/2026 sur Midway : 183 ENTRY_SIGNAL et 44 CROSS_SIGNAL en sens 1,
+-- 184 et 43 en sens 2 — certains signaux n'ont donc pas le même type des deux
+-- côtés. Les colonnes _reverse portent le sens 2 (écart E-10, tranché par
+-- Tristan le 16/12/2026). Un signal reste une ligne : doubler les lignes aurait
+-- changé la clé primaire pour un gain qui n'arrive qu'au lot 4, quand les états
+-- seront exploités.
 CREATE TABLE extrait_signal (
-    uuid            TEXT PRIMARY KEY,
-    graph_uuid      TEXT REFERENCES extrait_rail_graph(uuid) ON DELETE CASCADE,
-    block_x         INTEGER,
-    block_y         INTEGER,
-    block_z         INTEGER,
-    dimension_idx   INTEGER REFERENCES extrait_dimension(idx),
-    kind            TEXT             -- signal ou sémaphore
+    uuid                 TEXT PRIMARY KEY,
+    graph_uuid           TEXT REFERENCES extrait_rail_graph(uuid) ON DELETE CASCADE,
+    -- Position du point de signal sur la voie (Edge), convertie en blocs.
+    block_x              INTEGER,
+    block_y              INTEGER,
+    block_z              INTEGER,
+    -- Position du bloc create:track_signal réellement posé, lue dans
+    -- Tiles1/Tiles2. Elle diffère de la précédente de 4 à 12 blocs en général —
+    -- un signal se pose à côté du rail qu'il protège — et c'est elle qui dit
+    -- quelle région ouvrir au lot 6. Relevé le 17/12/2026 : 219 des 227 signaux
+    -- de Midway en ont une, les 8 autres n'écrivant que [0 0 0]. Nullable pour
+    -- cette raison : Elderland n'en a aucune, même défaut d'écriture que les
+    -- BlockEntityPos de ses gares (P-01).
+    tile_x               INTEGER,
+    tile_y               INTEGER,
+    tile_z               INTEGER,
+    dimension_idx        INTEGER REFERENCES extrait_dimension(idx),
+    -- Sens 1 : Type1 et Group1.
+    kind                 TEXT,   -- ENTRY_SIGNAL, CROSS_SIGNAL
+    signal_group         TEXT,
+    -- Sens 2 : Type2 et Group2. Nullable comme le sens 1 — un signal posé en
+    -- bout de voie peut n'avoir qu'un côté utile.
+    kind_reverse         TEXT,
+    signal_group_reverse TEXT
 ) STRICT;
 
 CREATE TABLE extrait_signal_block (
