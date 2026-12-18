@@ -18,6 +18,11 @@ import (
 type World struct {
 	dir     string
 	regions map[[2]int]*Region
+	// opened compte les appels à OpenRegion, et non les fichiers encore ouverts :
+	// c'est ce qui permet à un test de voir qu'une région n'est ouverte qu'une fois.
+	// Sans cela, un fichier rouvert à chaque chunk écraserait son entrée dans
+	// regions, et la fuite de descripteurs passerait inaperçue.
+	opened int
 	// missing retient les régions absentes, pour ne pas retenter os.Open à
 	// chaque chunk d'une zone jamais visitée par un joueur.
 	missing map[[2]int]bool
@@ -68,11 +73,13 @@ func (w *World) region(p ChunkPos) (*Region, error) {
 		return r, nil
 	}
 
+	w.opened++
 	r, err := OpenRegion(filepath.Join(w.dir, p.FileName()), rx, rz)
 	if err != nil {
-		// Une région absente est le cas normal d'une zone jamais visitée : elle
-		// est retenue comme telle, et non remontée comme une panne de lecture.
-		if errors.Is(err, fs.ErrNotExist) {
+		// Une région absente ou vide est le cas normal d'une zone jamais visitée :
+		// elle est retenue comme telle, pour ne pas retenter os.Open à chaque chunk,
+		// et non remontée comme une panne de lecture.
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, ErrChunkAbsent) {
 			w.missing[key] = true
 			return nil, fmt.Errorf("région %d,%d : %w", rx, rz, ErrChunkAbsent)
 		}

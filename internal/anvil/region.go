@@ -98,6 +98,12 @@ func OpenRegion(path string, regionX, regionZ int) (*Region, error) {
 	hdr := make([]byte, headerBytes)
 	if _, err := io.ReadFull(f, hdr); err != nil {
 		_ = f.Close()
+		// Un fichier plus court que son en-tête ne contient aucun chunk
+		// lisible — Minecraft en laisse de vides. Pour l'appelant, c'est la même
+		// chose qu'une région jamais écrite, et non une panne de lecture.
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return nil, fmt.Errorf("en-tête de %s tronqué : %w", filepath.Base(path), ErrChunkAbsent)
+		}
 		return nil, fmt.Errorf("en-tête de %s : %w", filepath.Base(path), err)
 	}
 	return &Region{
@@ -111,8 +117,21 @@ func OpenRegion(path string, regionX, regionZ int) (*Region, error) {
 // Close releases the region file.
 func (r *Region) Close() error { return r.file.Close() }
 
+// Holds reports whether p falls inside this region at all.
+//
+// Un emplacement se calcule modulo 32, donc une position d'une AUTRE région tombe
+// sur un emplacement valide de celle-ci : sans cette vérification, un chunk voisin
+// serait lu dans le mauvais fichier et rendu comme s'il était le bon.
+func (r *Region) Holds(p ChunkPos) bool {
+	return p.X >= r.base.X && p.X < r.base.X+chunksPerRegion &&
+		p.Z >= r.base.Z && p.Z < r.base.Z+chunksPerRegion
+}
+
 // Present reports whether the region holds a chunk at p.
 func (r *Region) Present(p ChunkPos) bool {
+	if !r.Holds(p) {
+		return false
+	}
 	// Un emplacement vide est quatre octets nuls. Un offset seul ne suffit pas
 	// comme critère : les chunks commencent au secteur 2, jamais au 0, donc un
 	// offset nul assorti d'un compte ne décrit aucun chunk atteignable.
@@ -142,6 +161,12 @@ func (r *Region) PresentChunks() []ChunkPos {
 
 // Chunk decodes the chunk at p.
 func (r *Region) Chunk(p ChunkPos) (nbt.Compound, error) {
+	// Une position hors région n'est pas un chunk absent mais une erreur
+	// d'appelant : les confondre ferait passer un fichier mal choisi pour une
+	// zone jamais visitée.
+	if !r.Holds(p) {
+		return nil, fmt.Errorf("%s ne couvre pas le chunk %v", filepath.Base(r.path), p)
+	}
 	if !r.Present(p) {
 		return nil, fmt.Errorf("%s %v : %w", filepath.Base(r.path), p, ErrChunkAbsent)
 	}
@@ -161,6 +186,14 @@ func (r *Region) Chunk(p ChunkPos) (nbt.Compound, error) {
 	body := make([]byte, declared-1)
 	if _, err := r.file.ReadAt(body, at+chunkHeaderBytes); err != nil {
 		return nil, fmt.Errorf("corps du chunk %v : %w", p, err)
+	}
+
+	// Le bit de poids fort du schéma marque un chunk stocké à part, dans un
+	// fichier .mcc voisin : au-delà d'un Mio, Minecraft sort le chunk de la
+	// région. Le corps ne contient alors rien à décoder, d'où un refus explicite
+	// plutôt qu'une erreur de NBT tronqué qui ferait croire à une corruption.
+	if head[4]&0x80 != 0 {
+		return nil, fmt.Errorf("chunk %v stocké hors région (.mcc), non pris en charge", p)
 	}
 
 	// Le schéma est ignoré au profit de l'en-tête réel du flux : nbt.Read

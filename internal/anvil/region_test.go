@@ -354,6 +354,109 @@ func TestOpenRegionFailsWithoutFile(t *testing.T) {
 	}
 }
 
+// Un emplacement se calcule modulo 32 : la position d'une autre région tombe sur
+// un emplacement valide de celle-ci, et serait lue dans le mauvais fichier. Le
+// cas n'est pas théorique — les 118 chunks de la région 1,0 se déclaraient
+// présents dans r.0.0.mca.
+func TestRegionRefusesForeignPositions(t *testing.T) {
+	dir := regionDir(t, "elderland")
+	r, err := OpenRegion(filepath.Join(dir, "r.0.0.mca"), 0, 0)
+	if err != nil {
+		t.Fatalf("OpenRegion : %v", err)
+	}
+	defer func() { _ = r.Close() }()
+
+	claimed := 0
+	for _, base := range []ChunkPos{{X: chunksPerRegion, Z: 0}, {X: -chunksPerRegion, Z: 0}, {X: 0, Z: chunksPerRegion}} {
+		for dz := 0; dz < chunksPerRegion; dz++ {
+			for dx := 0; dx < chunksPerRegion; dx++ {
+				p := ChunkPos{X: base.X + dx, Z: base.Z + dz}
+				if r.Holds(p) {
+					t.Fatalf("%v appartient à %s, pourtant Holds l'affirme", p, p.FileName())
+				}
+				if r.Present(p) {
+					claimed++
+				}
+				if _, err := r.Chunk(p); err == nil {
+					t.Fatalf("Chunk(%v) a décodé un chunk depuis %s", p, "r.0.0.mca")
+				} else if errors.Is(err, ErrChunkAbsent) {
+					// Une position hors région n'est pas une zone jamais visitée :
+					// les confondre ferait passer un mauvais fichier pour un trou.
+					t.Errorf("Chunk(%v) : ErrChunkAbsent, attendu un refus de couverture", p)
+				}
+			}
+		}
+	}
+	if claimed != 0 {
+		t.Errorf("%d chunks d'autres régions déclarés présents", claimed)
+	}
+
+	// Le témoin : la région répond toujours pour ce qu'elle couvre réellement.
+	own := r.PresentChunks()
+	if len(own) == 0 {
+		t.Fatal("plus aucun chunk propre : la vérification est trop stricte")
+	}
+	for _, p := range own {
+		if !r.Holds(p) {
+			t.Fatalf("%v listé par sa propre région, pourtant Holds le nie", p)
+		}
+	}
+}
+
+// Minecraft laisse des fichiers de région vides. Les lire comme une panne
+// arrêterait tout un parcours, alors que pour l'appelant c'est la même chose
+// qu'une région jamais écrite.
+func TestEmptyRegionFileReadsAsAbsent(t *testing.T) {
+	for _, size := range []int{0, 1, sectorSize, headerBytes - 1} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "r.0.0.mca")
+		if err := os.WriteFile(path, make([]byte, size), 0o600); err != nil {
+			t.Fatalf("écriture : %v", err)
+		}
+
+		if _, err := OpenRegion(path, 0, 0); !errors.Is(err, ErrChunkAbsent) {
+			t.Errorf("OpenRegion sur %d octets : erreur %v, attendu ErrChunkAbsent", size, err)
+		}
+
+		// Et par World, qui est le chemin réel : un fichier vide ne doit pas
+		// interrompre le parcours des autres chunks.
+		w := OpenWorld(dir)
+		if _, err := w.Chunk(ChunkPos{X: 0, Z: 0}); !errors.Is(err, ErrChunkAbsent) {
+			t.Errorf("World.Chunk sur %d octets : erreur %v, attendu ErrChunkAbsent", size, err)
+		}
+		if err := w.Close(); err != nil {
+			t.Errorf("Close : %v", err)
+		}
+	}
+}
+
+// Au-delà d'un Mio, Minecraft sort le chunk de la région et le range dans un
+// fichier .mcc. Le corps ne contient alors rien : sans refus explicite, l'erreur
+// est celle d'un NBT tronqué, qu'on prendrait pour une corruption.
+func TestChunkRejectsExternalStorage(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "r.0.0.mca")
+	buf := make([]byte, 3*sectorSize)
+	binary.BigEndian.PutUint32(buf[0:], 2<<8|1)
+	binary.BigEndian.PutUint32(buf[headerBytes:], 1)
+	buf[headerBytes+4] = 2 | 0x80
+	if err := os.WriteFile(path, buf, 0o600); err != nil {
+		t.Fatalf("écriture : %v", err)
+	}
+	r, err := OpenRegion(path, 0, 0)
+	if err != nil {
+		t.Fatalf("OpenRegion : %v", err)
+	}
+	defer func() { _ = r.Close() }()
+
+	_, err = r.Chunk(ChunkPos{X: 0, Z: 0})
+	if err == nil {
+		t.Fatal("aucune erreur sur un chunk stocké hors région")
+	}
+	if !strings.Contains(err.Error(), "hors région") {
+		t.Errorf("erreur %v, attendu une mention du stockage externe", err)
+	}
+}
+
 // R-07 : l'outil ne modifie jamais la map. Les fichiers de région sont ouverts
 // en lecture, et l'empreinte le prouve plutôt que de s'en remettre au mode.
 func TestReadNeverModifiesTheSave(t *testing.T) {

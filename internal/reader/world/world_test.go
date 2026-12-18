@@ -2,6 +2,7 @@ package world_test
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -17,7 +18,7 @@ const stationBlock = "create:track_station"
 func save(t *testing.T, name string) string {
 	t.Helper()
 	dir := filepath.Join("..", "..", "..", "testdata", name)
-	if _, err := anvil.OpenRegion(filepath.Join(dir, "region", "r.0.0.mca"), 0, 0); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "region")); os.IsNotExist(err) {
 		t.Skip("extrait testdata/ absent : voir testdata/README.md")
 	}
 	return dir
