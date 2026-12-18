@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -248,35 +249,50 @@ func TestMeasuredStopsAreOrderedByScheduleIndex(t *testing.T) {
 	for _, m := range w.Measured {
 		byTrain[m.TrainUUID] = append(byTrain[m.TrainUUID], m.ScheduleIndex)
 	}
-	if len(byTrain) != 30 {
-		t.Fatalf("trains mesurés = %d, attendu 30", len(byTrain))
+	// Le volume exact est figé par TestReadVolumes : ici, il suffit qu'il y ait
+	// de quoi tester le tri.
+	if len(byTrain) == 0 {
+		t.Fatal("aucun train mesuré : le test ne vérifie rien")
 	}
-	gapped := 0
+
+	// Seul un index à DEUX CHIFFRES distingue le tri numérique du lexicographique :
+	// en deçà de 10, les deux donnent le même ordre, et le test passerait même
+	// sans tri. Midway en a — index jusqu'à 18 — et c'est ce qui rend ce test
+	// capable de voir la régression.
+	twoDigit := 0
 	for uuid, idx := range byTrain {
 		if !sort.IntsAreSorted(idx) {
 			t.Errorf("train %s : index dans le désordre %v", uuid, idx)
 		}
-		if len(idx) > 0 && idx[len(idx)-1] != len(idx)-1 {
-			gapped++
+		for _, i := range idx {
+			if i >= 10 {
+				twoDigit++
+			}
 		}
 	}
-	// Si ce compte tombait à zéro, le tri numérique ne serait plus testé par
-	// aucune donnée réelle — le test se mettrait à passer sans rien garantir.
-	if gapped != 30 {
-		t.Errorf("trains aux index non contigus = %d, attendu 30", gapped)
+	if twoDigit == 0 {
+		t.Error("aucun index à deux chiffres : le tri numérique n'est plus distingué du tri textuel")
 	}
 }
 
-// Leg/Reference vaut -1 tant que le trajet n'a jamais été chronométré. Un temps
-// négatif n'a aucun sens pour les calculs du lot 2.
-func TestMeasuredTimesAreNeverNegative(t *testing.T) {
+// Navigator écrit −1 pour « jamais chronométré », sur deux champs : Leg/Reference
+// d'un arrêt et TotalDuration d'un train. Les deux doivent rendre nil plutôt
+// qu'un zéro indiscernable d'une mesure réelle, et jamais une valeur négative.
+//
+// Le test exige que les deux cas restent exercés par les données : si l'extrait
+// n'en portait plus, la sentinelle ne serait plus vérifiée par rien.
+func TestUntimedDurationsAreNilNotZero(t *testing.T) {
 	for _, save := range []string{"elderland", "midway"} {
 		t.Run(save, func(t *testing.T) {
 			w := world(t, save)
-			unmeasured := 0
+
+			untimedLegs := 0
 			for _, m := range w.Measured {
-				if m.LegTicks < 0 {
-					t.Errorf("train %s index %d : leg = %d", m.TrainUUID, m.ScheduleIndex, m.LegTicks)
+				switch {
+				case m.LegTicks == nil:
+					untimedLegs++
+				case *m.LegTicks < 0:
+					t.Errorf("train %s index %d : leg = %d", m.TrainUUID, m.ScheduleIndex, *m.LegTicks)
 				}
 				if m.DwellTicks < 0 {
 					t.Errorf("train %s index %d : dwell = %d", m.TrainUUID, m.ScheduleIndex, m.DwellTicks)
@@ -284,17 +300,30 @@ func TestMeasuredTimesAreNeverNegative(t *testing.T) {
 				if m.Visits < 0 {
 					t.Errorf("train %s index %d : visites = %d", m.TrainUUID, m.ScheduleIndex, m.Visits)
 				}
-				if m.LegTicks == 0 {
-					unmeasured++
-				}
 				if m.StationName == "" {
 					t.Errorf("train %s index %d : gare sans nom", m.TrainUUID, m.ScheduleIndex)
 				}
 			}
-			// Les deux maps en ont : sans cela, la sentinelle ne serait exercée
-			// par aucune donnée réelle.
-			if unmeasured == 0 {
-				t.Error("aucun trajet non mesuré : la sentinelle -1 n'est plus exercée")
+			if untimedLegs == 0 {
+				t.Error("aucun trajet non chronométré : la sentinelle n'est plus exercée")
+			}
+
+			untimedTours := 0
+			for _, s := range w.Services {
+				switch {
+				case s.TotalDuration == nil:
+					untimedTours++
+				case *s.TotalDuration < 0:
+					t.Errorf("train %s : durée du tour = %d", s.TrainUUID, *s.TotalDuration)
+				}
+				if s.DelayOffset < 0 {
+					t.Errorf("train %s : retard = %d", s.TrainUUID, s.DelayOffset)
+				}
+			}
+			// La même sentinelle sur TotalDuration était rendue BRUTE avant la
+			// revue du 18/12, faute d'être testée : 4 trains sur 31 portaient −1.
+			if untimedTours == 0 {
+				t.Error("aucun tour non bouclé : la sentinelle de TotalDuration n'est plus exercée")
 			}
 		})
 	}
@@ -353,8 +382,11 @@ func TestExtractAppendsInsteadOfReplacing(t *testing.T) {
 		dst.Measured[0].TrainUUID != "temoin-mesure" || dst.Services[0].TrainUUID != "temoin-service" {
 		t.Error("Extract a écrasé le contenu déjà présent")
 	}
-	if len(dst.Groups) != 28 || len(dst.Lines) != 13 {
-		t.Errorf("groupes = %d (attendu 28), lignes = %d (attendu 13)", len(dst.Groups), len(dst.Lines))
+	// Le témoin PLUS ce que la map porte, sans refiger les volumes de
+	// TestReadVolumes avec un décalage de +1 que chaque relecteur recalculerait.
+	if len(dst.Groups) < 2 || len(dst.Lines) < 2 {
+		t.Errorf("groupes = %d, lignes = %d : Extract n'a rien ajouté au témoin",
+			len(dst.Groups), len(dst.Lines))
 	}
 }
 
@@ -380,41 +412,57 @@ func TestReadNeverModifiesTheSave(t *testing.T) {
 	if _, err := Read(dir); err != nil {
 		t.Fatalf("Read : %v", err)
 	}
-	if after := fingerprint(t, dir); after != before {
-		t.Error("la sauvegarde a changé pendant la lecture")
+	// Comparer fichier par fichier et non par un hachage agrégé : sur une
+	// violation de la règle absolue du projet, savoir QUEL fichier a changé est
+	// l'information qui compte.
+	after := fingerprint(t, dir)
+	for path, sum := range before {
+		switch got, ok := after[path]; {
+		case !ok:
+			t.Errorf("%s a disparu pendant la lecture", path)
+		case got != sum:
+			t.Errorf("%s a changé pendant la lecture", path)
+		}
+	}
+	for path := range after {
+		if _, ok := before[path]; !ok {
+			t.Errorf("%s est apparu pendant la lecture", path)
+		}
 	}
 }
 
-// fingerprint hashes every file of a directory, contents and sizes.
-func fingerprint(t *testing.T, dir string) string {
+// fingerprint hashes every file of a directory tree, by relative path.
+//
+// Identique à celle de tracks et de trains, délibérément : D-29 reporte leur
+// mutualisation au démarrage de F7, et trois copies strictement identiques se
+// déplaceront d'un bloc, là où une variante exigerait de réécrire son appelant.
+func fingerprint(t *testing.T, root string) map[string]string {
 	t.Helper()
-	h := sha256.New()
-	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil {
-			return err
-		}
-		if _, err := io.WriteString(h, path+"\x00"+string(rune(info.Size()))+"\x00"); err != nil {
+	sums := map[string]string{}
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
 			return err
 		}
 		f, err := os.Open(path)
 		if err != nil {
 			return err
 		}
-		defer f.Close() //nolint:errcheck // lecture seule
-		_, err = io.Copy(h, f)
-		return err
+		defer func() { _ = f.Close() }()
+		h := sha256.New()
+		if _, err := io.Copy(h, f); err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		sums[filepath.ToSlash(rel)] = hex.EncodeToString(h.Sum(nil))
+		return nil
 	})
 	if err != nil {
-		t.Fatalf("empreinte de %s : %v", dir, err)
+		t.Fatalf("empreinte : %v", err)
 	}
-	return hex.EncodeToString(h.Sum(nil))
+	return sums
 }
 
 // Navigator stocke la couleur en int32 SIGNÉ, canal alpha compris. Aucune des
@@ -487,7 +535,10 @@ func TestMalformedMemberIsSkipped(t *testing.T) {
 			nbt.Compound{"Name": "Quai B", "Platform": "B"},
 		},
 	}
-	members := parseMembers(g)
+	members, err := parseMembers(g, "groupe-forge")
+	if err != nil {
+		t.Fatalf("parseMembers : %v", err)
+	}
 	if len(members) != 2 {
 		t.Fatalf("quais = %d, attendu 2 (le troisième étant mal formé)", len(members))
 	}
@@ -510,23 +561,30 @@ func TestReadIsReproducible(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Read (2) : %v", err)
 	}
-	for i := range first.Groups {
-		if first.Groups[i].UUID != second.Groups[i].UUID {
-			t.Fatalf("groupe %d : %s puis %s — l'ordre varie d'une lecture à l'autre",
-				i, first.Groups[i].UUID, second.Groups[i].UUID)
-		}
+	// Comparer l'ordre ET la longueur en un seul coup : une boucle indexée sur la
+	// première lecture seule planterait au lieu d'échouer proprement si la
+	// seconde en rendait moins.
+	if a, b := order(first), order(second); a != b {
+		t.Errorf("deux lectures de la même sauvegarde ne rendent pas le même ordre :\n  %s\n  %s", a, b)
 	}
-	for i := range first.Lines {
-		if first.Lines[i].UUID != second.Lines[i].UUID {
-			t.Fatalf("ligne %d : %s puis %s — l'ordre varie d'une lecture à l'autre",
-				i, first.Lines[i].UUID, second.Lines[i].UUID)
-		}
+}
+
+// order renders the identity and order of everything a read produced.
+func order(w *model.World) string {
+	var b strings.Builder
+	for _, g := range w.Groups {
+		fmt.Fprintf(&b, "g:%s ", g.UUID)
 	}
-	for i := range first.Measured {
-		if first.Measured[i] != second.Measured[i] {
-			t.Fatalf("mesure %d diffère entre deux lectures", i)
-		}
+	for _, l := range w.Lines {
+		fmt.Fprintf(&b, "l:%s ", l.UUID)
 	}
+	for _, m := range w.Measured {
+		fmt.Fprintf(&b, "m:%s/%d ", m.TrainUUID, m.ScheduleIndex)
+	}
+	for _, s := range w.Services {
+		fmt.Fprintf(&b, "s:%s ", s.TrainUUID)
+	}
+	return b.String()
 }
 
 // Les deux fichiers sont lus séparément : chacun doit être imputé par son nom
@@ -651,5 +709,106 @@ func TestStationWithoutLinesIsSkipped(t *testing.T) {
 	}
 	if len(cited) != 1 || cited[0] != "11111111-1111-1111-1111-111111111111" {
 		t.Errorf("lignes citées = %v, attendu la seule ligne de la seconde gare", cited)
+	}
+}
+
+// Un champ IMBRIQUÉ du mauvais type doit être signalé, pas avalé. C'est la
+// distinction que les sentinelles de D-08 existent pour permettre, et le pendant
+// de TestWronglyTypedSectionIsRejected, qui ne couvrait que le premier niveau.
+//
+// Chacun de ces trois champs était lu par un accesseur de repli ou un `continue`
+// nu, qui confondait « absent » — normal, et toléré — avec « d'un autre type »,
+// une anomalie de structure. Le coût était silencieux et différent à chaque
+// endroit : 27 groupes à zéro quai, toutes les lignes historiques effacées, ou
+// les arrêts d'un train perdus.
+func TestWronglyTypedNestedFieldIsRejected(t *testing.T) {
+	cases := []struct {
+		name string
+		run  func() error
+		want string
+	}{
+		{
+			// Sans la garde : 27 groupes à zéro quai, et aucune erreur.
+			name: "StationData liste attendue",
+			run: func() error {
+				_, err := parseMembers(nbt.Compound{keyStationData: "pas une liste"}, "groupe-forge")
+				return err
+			},
+			want: keyStationData,
+		},
+		{
+			// Sans la garde : toutes les lignes historiques disparaissent, ce qui
+			// vide la décision D-05 de son effet.
+			name: "Lines compound attendu",
+			run: func() error {
+				_, err := citedLines(nbt.Compound{
+					keyDepartures: nbt.Compound{
+						"Gare forgée": nbt.Compound{"Lines": []any{}},
+					},
+				})
+				return err
+			},
+			want: "Lines",
+		},
+		{
+			// Sans la garde : les arrêts mesurés du train sont perdus en silence.
+			name: "Stops compound attendu",
+			run: func() error {
+				_, err := parseStops(nbt.Compound{"Stops": []any{}}, "train-forge")
+				return err
+			},
+			want: "Stops",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			err := c.run()
+			if err == nil {
+				t.Fatal("aucune erreur sur un champ du mauvais type")
+			}
+			if !errors.Is(err, nbt.ErrWrongType) {
+				t.Errorf("erreur = %v, attendu la sentinelle ErrWrongType", err)
+			}
+			if !strings.Contains(err.Error(), c.want) {
+				t.Errorf("erreur = %q, attendu qu'elle nomme %s", err, c.want)
+			}
+		})
+	}
+}
+
+// L'absence de ces mêmes champs reste tolérée : c'est l'autre moitié de la
+// distinction, et la confondre avec la précédente ferait échouer la lecture d'un
+// groupe fraîchement créé ou d'un train tout juste mis en service.
+func TestAbsentNestedFieldIsTolerated(t *testing.T) {
+	members, err := parseMembers(nbt.Compound{}, "groupe-neuf")
+	if err != nil {
+		t.Errorf("groupe sans StationData : %v", err)
+	}
+	if len(members) != 0 {
+		t.Errorf("quais = %d, attendu 0", len(members))
+	}
+
+	stops, err := parseStops(nbt.Compound{}, "train-neuf")
+	if err != nil {
+		t.Errorf("train sans Stops : %v", err)
+	}
+	if len(stops) != 0 {
+		t.Errorf("arrêts = %d, attendu 0", len(stops))
+	}
+
+	// Une gare sans Lines est sautée, les autres sont lues quand même.
+	cited, err := citedLines(nbt.Compound{
+		keyDepartures: nbt.Compound{
+			"Sans ligne": nbt.Compound{"Last": int64(1)},
+			"Avec ligne": nbt.Compound{
+				"Lines": nbt.Compound{"22222222-2222-2222-2222-222222222222": int64(2)},
+			},
+		},
+	})
+	if err != nil {
+		t.Errorf("gare sans Lines : %v", err)
+	}
+	if len(cited) != 1 {
+		t.Errorf("lignes citées = %v, attendu la seule de la gare renseignée", cited)
 	}
 }

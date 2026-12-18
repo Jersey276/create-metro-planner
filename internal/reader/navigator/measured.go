@@ -1,7 +1,9 @@
 package navigator
 
 import (
+	"errors"
 	"fmt"
+	"sort"
 	"strconv"
 
 	"github.com/Jersey276/create-metro-planner/internal/model"
@@ -40,7 +42,7 @@ func parseMeasured(trainData nbt.Compound) ([]model.MeasuredTime, []model.TrainS
 		// vérifié le 18/12/2026, zéro écart sur les 31 trains des deux maps.
 		services = append(services, model.TrainService{
 			TrainUUID:     uuid,
-			TotalDuration: nbt.GetIntOr(t, 0, "TotalDuration"),
+			TotalDuration: measuredTicks(t, "TotalDuration"),
 			State:         nbt.GetStringOr(t, "", "ServiceState"),
 			DelayOffset:   nbt.GetIntOr(t, 0, "DelayOffset"),
 		})
@@ -63,6 +65,9 @@ func parseMeasured(trainData nbt.Compound) ([]model.MeasuredTime, []model.TrainS
 func parseStops(t nbt.Compound, trainUUID string) ([]model.MeasuredTime, error) {
 	stops, err := nbt.GetCompound(t, "Stops")
 	if err != nil {
+		if !errors.Is(err, nbt.ErrFieldMissing) {
+			return nil, fmt.Errorf("navigator: %s/%s/Stops : %w", keyTrains, trainUUID, err)
+		}
 		// Un train sans arrêt mesuré est normal : il vient d'être mis en service.
 		return nil, nil
 	}
@@ -87,31 +92,40 @@ func parseStops(t nbt.Compound, trainUUID string) ([]model.MeasuredTime, error) 
 			// c'est Reference qui porte la mesure retenue. History est un
 			// TAG_Int_Array vide sur les deux maps : Navigator le vide une fois
 			// la référence établie.
-			LegTicks: legTicks(s),
+			LegTicks: measuredTicks(s, "Leg", "Reference"),
 			Visits:   int(nbt.GetIntOr(s, 0, "Visits")),
 		})
 	}
-	// Trié par index de l'horaire, et non par clé textuelle : c'est l'ordre du
-	// parcours, celui qui a un sens pour un temps de trajet.
-	sortByIndex(out)
+	// Trié par index de l'horaire, et non par clé textuelle : sortedKeys les rend
+	// dans l'ordre lexicographique (0, 1, 10, 11, 2…), qui n'est pas celui du
+	// parcours. C'est l'ordre du parcours qui a un sens pour un temps de trajet.
+	sort.Slice(out, func(i, j int) bool { return out[i].ScheduleIndex < out[j].ScheduleIndex })
 	return out, nil
 }
 
-// legTicks reads the measured leg time, 0 when Navigator never timed it.
+// measuredTicks reads a duration Navigator measures, nil when it never has.
 //
-// Leg/Reference vaut -1 tant que le trajet n'a jamais été chronométré : 19 des
-// 379 arrêts des deux maps sont dans ce cas (relevé du 18/12/2026). Le stocker
-// tel quel ferait passer une absence de mesure pour une durée négative, ce
-// qu'aucun calcul du lot 2 n'attend.
+// Navigator écrit −1 pour « pas encore chronométré », et la convention vaut pour
+// PLUSIEURS champs, pas seulement pour un : relevé du 18/12/2026, 19 des 379
+// arrêts portent Leg/Reference = −1, et 4 des 31 trains portent
+// TotalDuration = −1. Les traiter champ par champ a déjà produit une
+// incohérence — la revue du 18/12 a trouvé LegTicks normalisé et TotalDuration
+// rendu brut —, d'où une seule fonction qui décide ce que vaut −1.
+//
+// Le repli est nil et non 0 : « pas de mesure » et « mesuré à 0 tick » doivent
+// rester distinguables, le lot 0 §I exigeant d'afficher en permanence le
+// caractère mesuré ou estimé d'un temps (écart E-05). Les deux colonnes du
+// schéma sont nullables pour cela.
 //
 // Le critère est la sentinelle elle-même et NON le compte de visites, qui serait
 // pourtant tentant : l'équivalence « jamais mesuré ⇔ zéro visite » est fausse
 // dans un sens. Un arrêt d'Elderland porte visits=1 avec Leg/Reference=-1 — le
 // train y est passé une fois sans que le trajet soit retenu. Visits reste donc
 // relevé tel quel, et c'est lui qui dit quelle confiance accorder à la mesure.
-func legTicks(stop nbt.Compound) int64 {
-	if v := nbt.GetIntOr(stop, 0, "Leg", "Reference"); v >= 0 {
-		return v
+func measuredTicks(c nbt.Compound, path ...string) *int64 {
+	v, err := nbt.GetInt(c, path...)
+	if err != nil || v < 0 {
+		return nil
 	}
-	return 0
+	return &v
 }

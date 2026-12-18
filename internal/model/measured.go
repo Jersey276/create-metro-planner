@@ -22,7 +22,14 @@ type MeasuredTime struct {
 	// LegTicks est le temps de trajet mesuré depuis l'arrêt précédent, pris dans
 	// Leg/Reference — la valeur de référence que Navigator tient à jour, et non
 	// l'historique brut, qui est vide sur les deux maps.
-	LegTicks int64
+	//
+	// Nil quand le trajet n'a JAMAIS été chronométré : Navigator écrit alors −1,
+	// sur 19 des 379 arrêts des deux maps. Un pointeur et non un zéro, parce que
+	// « pas de mesure » et « mesuré à 0 tick » doivent rester distinguables — le
+	// lot 0 §I exige d'afficher en permanence le caractère mesuré ou estimé d'un
+	// temps (écart E-05), et extrait_measured_time.leg_ticks est nullable pour
+	// cela. Le zéro effacerait l'information au moment même de la lire.
+	LegTicks *int64
 	// Visits est le nombre de passages ayant servi à établir la mesure. Il dit
 	// quelle confiance lui accorder : une mesure à 1 visite vaut moins qu'une
 	// mesure à 108.
@@ -38,11 +45,17 @@ type MeasuredTime struct {
 type TrainService struct {
 	TrainUUID string
 	// TotalDuration est la durée mesurée d'un tour complet, en ticks.
-	TotalDuration int64
+	//
+	// Nil tant que le tour n'a jamais été bouclé, cas où Navigator écrit −1 :
+	// relevé du 18/12/2026, 4 trains sur les 31 des deux maps. Même convention et
+	// même traitement que MeasuredTime.LegTicks, la colonne total_duration étant
+	// nullable elle aussi.
+	TotalDuration *int64
 	// State est l'état de service tel que Navigator l'écrit : « IN_SERVICE » sur
 	// les 30 trains de Midway. Conservé en texte brut faute de connaître les
 	// autres valeurs possibles.
 	State string
-	// DelayOffset est le retard accumulé, en ticks.
+	// DelayOffset est le retard accumulé, en ticks. Aucune sentinelle relevée :
+	// les 31 trains des deux maps portent une valeur positive ou nulle.
 	DelayOffset int64
 }

@@ -1,6 +1,7 @@
 package navigator
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 
@@ -28,6 +29,10 @@ func parseGroups(settings nbt.Compound) ([]model.StationGroup, error) {
 		if err != nil {
 			return nil, fmt.Errorf("navigator: %s/%s : %w", keyStationTags, uuid, err)
 		}
+		members, err := parseMembers(g, uuid)
+		if err != nil {
+			return nil, err
+		}
 		out = append(out, model.StationGroup{
 			// La clé du compound est l'UUID du groupe, et le champ Id porte le
 			// même : vérifié le 18/12/2026, les 27 groupes de Midway concordent,
@@ -35,7 +40,7 @@ func parseGroups(settings nbt.Compound) ([]model.StationGroup, error) {
 			// du fichier référence le groupe.
 			UUID:    uuid,
 			Name:    groupName(g),
-			Members: parseMembers(g),
+			Members: members,
 		})
 	}
 	return out, nil
@@ -52,12 +57,24 @@ func groupName(g nbt.Compound) string {
 }
 
 // parseMembers reads the platforms of one group, in file order.
-//
 // StationData est une TAG_List, contrairement aux sections de premier niveau :
 // c'est le seul endroit du fichier où l'ordre est celui du jeu et non celui
 // d'un tri d'UUID. Il est conservé tel quel.
-func parseMembers(g nbt.Compound) []model.StationGroupMember {
-	entries := nbt.ListOrEmpty(g, keyStationData)
+//
+// La lire avec ListOrEmpty donnerait un groupe à zéro quai SANS ERREUR si le
+// champ changeait de type : l'accesseur de repli confond « absent » et « d'un
+// autre type ». C'est la distinction que les sentinelles de D-08 existent pour
+// permettre, et la même famille d'erreur que D-18 et D-23.
+func parseMembers(g nbt.Compound, groupUUID string) ([]model.StationGroupMember, error) {
+	entries, err := nbt.GetList(g, keyStationData)
+	if err != nil {
+		if !errors.Is(err, nbt.ErrFieldMissing) {
+			return nil, fmt.Errorf("navigator: %s/%s/%s : %w", keyStationTags, groupUUID, keyStationData, err)
+		}
+		// Un groupe sans aucun quai est possible : il vient d'être créé en jeu.
+		return nil, nil
+	}
+
 	out := make([]model.StationGroupMember, 0, len(entries))
 	for _, mv := range entries {
 		m, ok := mv.(nbt.Compound)
@@ -78,7 +95,7 @@ func parseMembers(g nbt.Compound) []model.StationGroupMember {
 			PlatformLabel: nbt.GetStringOr(m, "", "Platform"),
 		})
 	}
-	return out
+	return out, nil
 }
 
 // sortedKeys returns a compound's keys in a stable order.
@@ -95,13 +112,4 @@ func sortedKeys(c nbt.Compound) []string {
 	}
 	sort.Strings(out)
 	return out
-}
-
-// sortByIndex orders measured stops by their schedule index.
-//
-// Les clés de Stops sont des index ÉCRITS EN TEXTE : sortedKeys les rend donc
-// dans l'ordre lexicographique (0, 1, 10, 11, 2…), qui n'est pas celui du
-// parcours. Le tri numérique rétablit l'ordre dans lequel le train dessert.
-func sortByIndex(t []model.MeasuredTime) {
-	sort.Slice(t, func(i, j int) bool { return t[i].ScheduleIndex < t[j].ScheduleIndex })
 }

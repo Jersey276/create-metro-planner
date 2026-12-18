@@ -1,6 +1,7 @@
 package navigator
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 
@@ -91,10 +92,15 @@ func citedLines(trainData nbt.Compound) ([]string, error) {
 		if err != nil {
 			return nil, fmt.Errorf("navigator: %s/%s : %w", keyDepartures, station, err)
 		}
-		// Une gare sans aucune ligne est possible, et sans gravité : le repli
-		// vide se parcourt comme un compound vide.
 		lines, err := nbt.GetCompound(e, "Lines")
 		if err != nil {
+			if !errors.Is(err, nbt.ErrFieldMissing) {
+				return nil, fmt.Errorf("navigator: %s/%s/Lines : %w", keyDepartures, station, err)
+			}
+			// Une gare sans aucune ligne est possible, et sans gravité : elle est
+			// sautée, et les gares suivantes sont quand même lues. Un mauvais
+			// TYPE, lui, est signalé — le sauter effacerait en silence toutes les
+			// lignes historiques, ce qui viderait la décision D-05 de son effet.
 			continue
 		}
 		for _, uuid := range sortedKeys(lines) {
