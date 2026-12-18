@@ -497,6 +497,63 @@ Deux résultats répondent à des questions ouvertes du plan :
 > équipements sont gérés, et comment les rattacher, est **renvoyée au lot dédié**
 > (lot 4 pour les équipements, lot 7 pour les points de vente).
 
+### Format Anvil et lecture ciblée (F6, 18/12/2026)
+
+Mesures sur `testdata/elderland/region/` (3 fichiers, 162 chunks) :
+
+| Mesure | Résultat |
+| --- | --- |
+| Schéma de compression | **zlib (2) sur les 162 chunks** ; aucun gzip, aucun brut |
+| Octets magiques | `78 9c` sur 162/162 ; le NBT nu commence par `0a 00 00` |
+| Taille compressée | min 3 689 o, médiane ~7 100 o, max 18 148 o |
+| Taille décompressée | min 34 209 o, médiane 57 787 o, **max 130 536 o** |
+| Décodage par `nbt.Read` | 162/162 |
+| Chunks par fichier | `r.-1.0.mca` 9, `r.0.0.mca` 118, `r.0.2.mca` 35 |
+| Clé inattendue | `Railways_DataVersion`, sur 153 chunks |
+
+La taille décompressée maximale, 127,5 Kio, est **très loin** de la borne de
+64 Mio que le décodeur NBT s'impose : la lire d'un bloc ne pose pas de problème
+de mémoire, et il n'y avait pas lieu de relever cette borne pour `region/`.
+
+En-têtes zlib selon le niveau de compression, qui justifient la détection
+**structurelle** plutôt qu'un test sur `78 9c` :
+
+| Niveau | En-tête |
+| --- | --- |
+| −2 | `78 01` |
+| −1 et 6 | `78 9c` |
+| 2 à 5 | `78 5e` |
+| 7 à 9 | `78 da` |
+
+Tous vérifient `CMF & 0x0f == 8` (deflate) et `(CMF<<8 | FLG) % 31 == 0`. Le NBT
+nu y échappe : son premier octet `0x0a` a pour quartet bas 10, pas 8.
+
+### Écart entre la position annoncée et le bloc posé
+
+Les positions de `create_tracks.dat` ne sont **pas** celles du bloc posé. Les
+UUID concordent tous, les coordonnées non : jusqu'à **20 blocs d'écart, soit un
+chunk**, et **5 gares sur 9** tombent hors du chunk de leur position annoncée.
+La cause est le repli sur la position du tronçon quand `BlockEntityPos` manque.
+
+| Rayon de marge | Chunks ouverts | Gares retrouvées |
+| --- | --- | --- |
+| 0 | 9 | 4 / 9 |
+| **1** | **64** | **9 / 9** |
+| 2 | 158 | 9 / 9 |
+
+Le rayon 1 suffit ; au-delà, le coût croît en (2r+1)² sans rien trouver de plus.
+
+### Ce que `region/` ne contient pas, sur la map de test
+
+Elderland n'a **que Create actif** : ni électrification, ni escalators, ni points
+de vente. Les seuls block entities hors voie y sont `create:elevator_contact` (4)
+et `minecraft:redstone_wire` (30). Les relevés d'équipements de la §7 bis
+viennent donc tous de Midway.
+
+Le champ `Id` d'un `create:track_station` est un **`TAG_Int_Array` de 4 entiers**,
+pas une chaîne : le lire comme une chaîne rendrait silencieusement la chaîne
+vide, et la jointure se ferait sur une clé que toutes les gares partagent.
+
 ### Afficheurs de quai
 
 `createrailwaysnavigator:advanced_display_block_entity` porte :
