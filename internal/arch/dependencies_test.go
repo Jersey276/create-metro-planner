@@ -61,6 +61,18 @@ func TestNBTHasNoInternalDependency(t *testing.T) {
 	}
 }
 
+// anvil ne connaît que le format de conteneur : les noms de champs de Create
+// relèvent de reader, et laisser la dépendance s'inverser mêlerait les deux
+// couches que F6 a séparées — le lecteur de région ne doit rien savoir des
+// gares qu'on vient y chercher.
+func TestAnvilKnowsNothingOfCreate(t *testing.T) {
+	for _, dep := range deps(t, module+"/internal/anvil") {
+		if strings.Contains(dep, "/internal/reader") || strings.Contains(dep, "/internal/model") {
+			t.Errorf("anvil importe %s : le lecteur de format doit ignorer les mods", dep)
+		}
+	}
+}
+
 // analysis ne fait aucune entrée/sortie : des fonctions pures, testables sans
 // sauvegarde ni base.
 func TestAnalysisHasNoIO(t *testing.T) {

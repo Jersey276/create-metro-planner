@@ -14,8 +14,10 @@
 //
 // Le décodage est écrit à la main plutôt que délégué à une dépendance : les
 // formats sont simples et stables, et dépendre d'un format Minecraft versionné
-// serait un risque inutile. Confirmé en F1 — gzip et les 13 types de tags
-// standard suffisent sur les deux maps, aucun format propriétaire rencontré.
+// serait un risque inutile. Les 13 types de tags standard suffisent, et les
+// trois formes de conteneur se reconnaissent à leur en-tête : gzip pour les
+// fichiers de data/, zlib pour les chunks de region/, nu pour les fichiers de
+// Navigator.
 //
 // Voir docs/architecture.md et docs/exploration-maps.md.
 package nbt

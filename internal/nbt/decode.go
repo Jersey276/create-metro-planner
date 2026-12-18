@@ -3,6 +3,7 @@ package nbt
 import (
 	"bufio"
 	"compress/gzip"
+	"compress/zlib"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -76,28 +77,38 @@ func readFile(path string) (Compound, error) {
 	return root, nil
 }
 
-// Read decodes NBT from r, transparently handling gzip compression.
+// Read decodes NBT from r, transparently handling gzip and zlib compression.
 //
-// Le format admet les deux formes et certains outils produisent du NBT nu :
-// l'en-tête gzip est reconnu plutôt qu'imposé.
+// Les trois formes existent et se reconnaissent à leur en-tête plutôt que de
+// s'imposer : gzip pour les fichiers de data/, zlib pour les chunks de region/,
+// nu pour ce que produisent certains outils.
 func Read(r io.Reader) (Compound, error) {
 	src := bufio.NewReader(r)
 
-	// 0x1f 0x8b : nombre magique de gzip. Peek ne consomme rien, donc le flux
-	// reste utilisable tel quel s'il n'est pas compressé.
+	// Peek ne consomme rien, donc le flux reste utilisable tel quel s'il n'est
+	// pas compressé.
 	magic, err := src.Peek(2)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("lecture de l'en-tête : %w", err)
 	}
 
-	var zr *gzip.Reader
-	if len(magic) == 2 && magic[0] == 0x1f && magic[1] == 0x8b {
+	var zr io.ReadCloser
+	switch {
+	case isGzip(magic):
 		zr, err = gzip.NewReader(src)
 		if err != nil {
 			return nil, fmt.Errorf("flux gzip invalide : %w", err)
 		}
+	case isZlib(magic):
+		zr, err = zlib.NewReader(src)
+		if err != nil {
+			return nil, fmt.Errorf("flux zlib invalide : %w", err)
+		}
+	}
+	if zr != nil {
 		defer func() { _ = zr.Close() }()
-		// gzip.Reader n'est pas tamponné, et le décodeur lit par 2 à 8 octets.
+		// Ni gzip.Reader ni zlib.Reader ne sont tamponnés, et le décodeur lit
+		// par 2 à 8 octets.
 		src = bufio.NewReader(zr)
 	}
 
@@ -124,7 +135,7 @@ func Read(r io.Reader) (Compound, error) {
 // deux maps, la racine finit exactement avec le flux. En lire après elle
 // signale un fichier concaténé ou tronqué en son milieu, pas une donnée à
 // ignorer.
-func finish(src *bufio.Reader, zr *gzip.Reader) error {
+func finish(src *bufio.Reader, zr io.Closer) error {
 	// Un octet suffit à savoir s'il reste quelque chose, et le demander amène
 	// gzip jusqu'à son trailer, donc à vérifier son CRC. C'est ce Peek qui
 	// détecte les corruptions, et il les rend ici sous « fin du flux » —
@@ -144,9 +155,27 @@ func finish(src *bufio.Reader, zr *gzip.Reader) error {
 	// Ceinture et bretelles : s'appuyer sur l'effet de bord du Peek serait
 	// fragile, une version de compress/gzip pouvant différer sa vérification.
 	if err := zr.Close(); err != nil {
-		return fmt.Errorf("flux gzip corrompu : %w", err)
+		return fmt.Errorf("flux compressé corrompu : %w", err)
 	}
 	return nil
+}
+
+// isGzip reports whether b opens a gzip stream.
+func isGzip(b []byte) bool {
+	return len(b) == 2 && b[0] == 0x1f && b[1] == 0x8b
+}
+
+// isZlib reports whether b opens a zlib stream.
+//
+// Le test porte sur la STRUCTURE de l'en-tête et non sur une valeur relevée :
+// le quartet bas du premier octet doit valoir 8 (deflate) et les deux octets
+// forment un multiple de 31. Le second octet varie avec le niveau de
+// compression (01, 5e, 9c, da), donc le figer serait fragile.
+//
+// Aucune confusion possible avec du NBT nu, qui commence par 0x0a
+// (TAG_Compound) : son quartet bas vaut 10, pas 8.
+func isZlib(b []byte) bool {
+	return len(b) == 2 && b[0]&0x0f == 8 && (int(b[0])<<8|int(b[1]))%31 == 0
 }
 
 type decoder struct {
