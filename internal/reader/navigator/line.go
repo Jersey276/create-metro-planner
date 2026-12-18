@@ -87,6 +87,9 @@ func citedLines(trainData nbt.Compound) ([]string, error) {
 	}
 
 	seen := make(map[string]bool)
+	// Les gares sont parcourues dans l'ordre pour que DEUX gares fautives
+	// donnent toujours le même message d'erreur : c'est la première rencontrée
+	// qui est imputée, et sans tri elle varierait d'une exécution à l'autre.
 	for _, station := range sortedKeys(log) {
 		e, err := nbt.GetCompound(log, station)
 		if err != nil {
@@ -103,7 +106,11 @@ func citedLines(trainData nbt.Compound) ([]string, error) {
 			// lignes historiques, ce qui viderait la décision D-05 de son effet.
 			continue
 		}
-		for _, uuid := range sortedKeys(lines) {
+		// Sans sortedKeys ici : les clés entrent dans une map, où l'ordre
+		// d'insertion n'a aucun effet observable. Les trier était 66 tris jetés
+		// sur Midway, la moitié du coût de cette fonction. Seul le tri de sortie
+		// compte.
+		for uuid := range lines {
 			seen[uuid] = true
 		}
 	}

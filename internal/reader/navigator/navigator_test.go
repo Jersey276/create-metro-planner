@@ -567,6 +567,44 @@ func TestReadIsReproducible(t *testing.T) {
 	if a, b := order(first), order(second); a != b {
 		t.Errorf("deux lectures de la même sauvegarde ne rendent pas le même ordre :\n  %s\n  %s", a, b)
 	}
+
+	// Comparer deux lectures ne suffit PAS : sans tri, l'ordre vient du parcours
+	// aléatoire d'une map Go, et deux parcours peuvent coïncider par chance — une
+	// mutation du tri n'était détectée qu'une fois sur trois. L'ordre attendu est
+	// donc nommé explicitement, ce qui rend le test déterministe.
+	assertSorted(t, "groupes", first.Groups, func(g model.StationGroup) string { return g.UUID })
+	assertSorted(t, "lignes actives", activeLines(first), func(l model.Line) string { return l.UUID })
+	assertSorted(t, "services", first.Services, func(s model.TrainService) string { return s.TrainUUID })
+}
+
+// assertSorted reports whether a slice is ordered by the key it is keyed on.
+func assertSorted[T any](t *testing.T, what string, items []T, key func(T) string) {
+	t.Helper()
+	if len(items) < 2 {
+		t.Errorf("%s : %d élément(s), trop peu pour que l'ordre soit testé", what, len(items))
+		return
+	}
+	keys := make([]string, 0, len(items))
+	for _, it := range items {
+		keys = append(keys, key(it))
+	}
+	if !sort.StringsAreSorted(keys) {
+		t.Errorf("%s : ordre non trié %v", what, keys)
+	}
+}
+
+// activeLines keeps the lines TrainLines declares, which parseLines emits first.
+//
+// Les historiques sont ajoutées après, dans leur propre ordre trié : la
+// concaténation des deux n'est donc pas globalement triée, et ne doit pas l'être.
+func activeLines(w *model.World) []model.Line {
+	var out []model.Line
+	for _, l := range w.Lines {
+		if l.Status == model.StatusActive {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // order renders the identity and order of everything a read produced.
@@ -810,5 +848,45 @@ func TestAbsentNestedFieldIsTolerated(t *testing.T) {
 	}
 	if len(cited) != 1 {
 		t.Errorf("lignes citées = %v, attendu la seule de la gare renseignée", cited)
+	}
+}
+
+// citedLines rend les UUID triés, et c'est ce qui fixe l'ordre des lignes
+// historiques dans le World.
+//
+// Testé sur un compound forgé et non sur la map : Midway n'a que DEUX lignes
+// historiques, et deux éléments issus d'un parcours aléatoire sortent dans le
+// bon ordre une fois sur deux — une mutation du tri y survivait donc une fois
+// sur cinq. Avec cinq UUID, l'ordre ne peut plus être juste par hasard.
+func TestCitedLinesAreSorted(t *testing.T) {
+	uuids := []string{
+		"e0000000-0000-0000-0000-000000000000",
+		"a0000000-0000-0000-0000-000000000000",
+		"d0000000-0000-0000-0000-000000000000",
+		"b0000000-0000-0000-0000-000000000000",
+		"c0000000-0000-0000-0000-000000000000",
+	}
+	// Une ligne par gare, pour que l'ordre de sortie ne doive rien à celui des
+	// gares : seul le tri final peut le produire.
+	log := nbt.Compound{}
+	for i, u := range uuids {
+		log[fmt.Sprintf("Gare %d", i)] = nbt.Compound{
+			"Lines": nbt.Compound{u: int64(i)},
+		}
+	}
+
+	got, err := citedLines(nbt.Compound{keyDepartures: log})
+	if err != nil {
+		t.Fatalf("citedLines : %v", err)
+	}
+	want := append([]string(nil), uuids...)
+	sort.Strings(want)
+	if len(got) != len(want) {
+		t.Fatalf("lignes citées = %d, attendu %d", len(got), len(want))
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("ordre = %v, attendu %v", got, want)
+		}
 	}
 }
