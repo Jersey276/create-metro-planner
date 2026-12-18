@@ -29,14 +29,22 @@ const (
 
 // Line is a transit line.
 //
-// Nom affiché et couleur ne figurent nulle part dans la sauvegarde : ils sont
-// saisis par le joueur et rattachés à UUID (lacunes L-01 et L-03). Ils ne sont
-// donc pas des champs de Line, qui ne porte que ce qui est extrait.
+// Les champs Raw* portent ce que la sauvegarde dit de la ligne, et rien de plus.
+// Navigator nomme et colore les siennes — les 10 lignes de Midway en ont (L-01 et
+// L-03, révisées le 15/12/2026) —, mais une ligne déduite des horaires Create
+// n'a ni l'un ni l'autre. Le nom et la couleur AFFICHÉS restent saisis par le
+// joueur et rattachés à l'UUID : ce sont des champs de saisi_line, pas d'ici,
+// et vue_line prend la saisie d'abord, les Raw* en repli.
 type Line struct {
-	UUID     string
-	Origin   LineOrigin
-	Status   LineStatus
-	RawName  string // nom technique éventuel, pas le nom affiché
+	UUID    string
+	Origin  LineOrigin
+	Status  LineStatus
+	RawName string // nom technique éventuel, pas le nom affiché
+	// RawColor est la couleur telle que Navigator la porte, en #RRGGBB. Elle est
+	// vide pour une ligne d'origine schedule ou manual, que la sauvegarde ne
+	// colore pas, et pour une ligne historique, dont le journal des départs n'a
+	// gardé que l'UUID.
+	RawColor string
 	Category string // travel_section → TrainCategory
 	Stops    []LineStop
 }
