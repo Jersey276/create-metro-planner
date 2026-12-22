@@ -449,20 +449,19 @@ func TestDetectRefusesAModListWhereNoEntryIsUsable(t *testing.T) {
 }
 
 // Create et Steam 'n' Rails jugent tous deux sur create_tracks.dat : le fichier
-// ne doit être décodé qu'une fois. Sans ce partage, Detect payait deux fois le
-// décodage — mesuré le 17/12/2026 sur Midway, 254 ms et 283 Mio avec partage
-// contre 527 ms et 566 Mio sans. Le test compte les décodages plutôt que de
-// chronométrer, pour ne pas dépendre de la machine.
+// ne doit être décodé qu'une fois. Le partage est désormais celui de reader.Save,
+// commun à la détection et à l'extraction. Le test compare les arbres rendus
+// plutôt que de chronométrer, pour ne pas dépendre de la machine.
 func TestTracksFileIsDecodedOnce(t *testing.T) {
 	s := probed(saveDir(t, "midway"))
 
-	first, err := s.tracks()
+	first, err := s.Tracks()
 	if err != nil {
-		t.Fatalf("tracks : %v", err)
+		t.Fatalf("Tracks : %v", err)
 	}
-	second, err := s.tracks()
+	second, err := s.Tracks()
 	if err != nil {
-		t.Fatalf("tracks (2e appel) : %v", err)
+		t.Fatalf("Tracks (2e appel) : %v", err)
 	}
 	// Deux décodages rendraient deux arbres distincts ; la mémoïsation rend le
 	// même. Comparer les adresses des maps est exactement la question posée —

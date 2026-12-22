@@ -7,10 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"sync"
 
 	"github.com/Jersey276/create-metro-planner/internal/model"
 	"github.com/Jersey276/create-metro-planner/internal/nbt"
+	"github.com/Jersey276/create-metro-planner/internal/reader"
 )
 
 // Les fichiers de data/ que les sondes interrogent. La lecture et la
@@ -20,27 +20,6 @@ const (
 	navigatorFile = "createrailwaysnavigator_global_settings.nbt"
 	electroFile   = "electroenergetics_infrastructure.dat"
 )
-
-// save is one save being probed, and what has already been read from it.
-//
-// Deux sondes jugent sur create_tracks.dat : sans ce partage, il serait décodé
-// deux fois. La lecture est paresseuse pour qu'une map sans ces mods n'ouvre
-// rien, et le contexte ne survit pas à Detect — il retient l'arbre décodé.
-type save struct {
-	path string
-
-	tracksOnce sync.Once
-	tracksRoot nbt.Compound
-	tracksErr  error
-}
-
-// tracks decodes create_tracks.dat once and serves it to every probe that asks.
-func (s *save) tracks() (nbt.Compound, error) {
-	s.tracksOnce.Do(func() {
-		s.tracksRoot, s.tracksErr = nbt.ReadDatFile(filepath.Join(s.path, "data", trackFile))
-	})
-	return s.tracksRoot, s.tracksErr
-}
 
 // sourceEvidence turns a read error into the reason the mod stays declared.
 //
@@ -59,7 +38,7 @@ func sourceEvidence(file string, err error) string {
 //
 // Chaque sonde rend l'état ET sa justification, sans quoi l'interface ne peut
 // qu'asséner « déclaré sans données » sans dire ce qui a été cherché.
-type probe func(s *save) (model.ModState, string)
+type probe func(s *reader.Save) (model.ModState, string)
 
 // probes maps a mod id to its data test, par l'identifiant que model déclare.
 //
@@ -73,16 +52,24 @@ var probes = map[string]probe{
 }
 
 // Detect lists the mods of a save and classifies each one.
+func Detect(savePath string) ([]model.Mod, error) {
+	return DetectIn(&reader.Save{Path: savePath})
+}
+
+// DetectIn classifies the mods of an already-open save.
+//
+// Deux sondes jugent sur create_tracks.dat : passer le Save de l'appelant évite
+// de le décoder une fois pour la détection et une fois pour l'extraction — 269
+// Mio sur la map principale.
 //
 // Trié par identifiant, pour qu'un diff de sortie signale un changement de la
 // map et jamais un aléa de parcours de table de hachage.
-func Detect(savePath string) ([]model.Mod, error) {
-	declared, err := declaredMods(savePath)
+func DetectIn(s *reader.Save) ([]model.Mod, error) {
+	declared, err := declaredMods(s.Path)
 	if err != nil {
 		return nil, err
 	}
 
-	s := &save{path: savePath}
 	mods := make([]model.Mod, 0, len(declared))
 	for id, version := range declared {
 		m := model.Mod{
@@ -142,8 +129,8 @@ func declaredMods(savePath string) (map[string]string, error) {
 //
 // Traité comme les autres plutôt qu'en cas particulier, pour que l'absence de
 // voies s'affiche comme un état plutôt que de faire échouer l'import.
-func probeCreate(s *save) (model.ModState, string) {
-	root, err := s.tracks()
+func probeCreate(s *reader.Save) (model.ModState, string) {
+	root, err := s.Tracks()
 	if err != nil {
 		return model.ModDeclared, sourceEvidence(trackFile, err)
 	}
@@ -159,8 +146,8 @@ func probeCreate(s *save) (model.ModState, string) {
 // Le critère porte sur TrainLines et non sur l'existence du fichier : une map
 // peut avoir les deux fichiers Navigator et zéro ligne. Un critère « le fichier
 // existe » la classerait active, et l'outil chercherait des lignes absentes.
-func probeNavigator(s *save) (model.ModState, string) {
-	root, err := nbt.ReadNBTFile(filepath.Join(s.path, "data", navigatorFile))
+func probeNavigator(s *reader.Save) (model.ModState, string) {
+	root, err := nbt.ReadNBTFile(s.DataFile(navigatorFile))
 	if err != nil {
 		return model.ModDeclared, sourceEvidence(navigatorFile, err)
 	}
@@ -176,8 +163,8 @@ func probeNavigator(s *save) (model.ModState, string) {
 // Steam 'n' Rails n'a pas de fichier à lui : ses voies vivent dans
 // create_tracks.dat, reconnaissables à leur matériau. Un matériau hors du
 // domaine create: est la seule trace exploitable.
-func probeRailways(s *save) (model.ModState, string) {
-	root, err := s.tracks()
+func probeRailways(s *reader.Save) (model.ModState, string) {
+	root, err := s.Tracks()
 	if err != nil {
 		return model.ModDeclared, sourceEvidence(trackFile, err)
 	}
@@ -220,8 +207,8 @@ func probeRailways(s *save) (model.ModState, string) {
 // probeElectro looks for the Electro Energetics infrastructure file.
 //
 // Ce mod a son propre fichier dans data/ : son absence suffit à conclure.
-func probeElectro(s *save) (model.ModState, string) {
-	info, err := os.Stat(filepath.Join(s.path, "data", electroFile))
+func probeElectro(s *reader.Save) (model.ModState, string) {
+	info, err := os.Stat(s.DataFile(electroFile))
 	if err != nil {
 		// Un fichier absent et un fichier illisible ne disent pas la même
 		// chose : les confondre ferait passer une panne pour un mod absent.

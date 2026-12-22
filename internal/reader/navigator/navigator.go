@@ -27,10 +27,17 @@ const (
 type Extractor struct{}
 
 // RequiredMod returns the Navigator mod id.
-//
-// Sans le mod, les deux fichiers n'existent pas : l'orchestrateur n'appelle
-// alors pas cet extracteur, ce qui est un cas normal et non une erreur.
 func (Extractor) RequiredMod() string { return model.ModNavigator }
+
+// DataFiles names the two Navigator files, which Extract reads separately.
+//
+// Les deux ne vont pas de pair : une map peut porter un global_settings vide et
+// un train_data peuplé — Elderland est ce cas, 0 ligne mais 3 arrêts mesurés.
+// L'orchestrateur se règle donc sur ces fichiers et non sur l'état du mod, qui
+// vaut « déclaré » précisément là où les mesures existent.
+func (Extractor) DataFiles() []string {
+	return []string{settingsFile, trainDataFile}
+}
 
 // Extract fills dst with the Navigator data. La sauvegarde n'est jamais écrite.
 //

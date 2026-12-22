@@ -29,3 +29,14 @@ type Extractor interface {
 	// Extract fills dst from the save. Il ne modifie jamais la sauvegarde.
 	Extract(s *Save, dst *model.World) error
 }
+
+// FileSet is an extractor that names the save files it cannot do without.
+//
+// L'état du mod ne suffit pas à décider si un extracteur a un objet : Navigator
+// est « déclaré » sur une map dont global_settings est vide, alors que son
+// train_data porte des mesures. C'est donc la présence des FICHIERS qui commande,
+// et eux seuls savent lesquels.
+type FileSet interface {
+	// DataFiles lists the names, inside data/, that Extract opens.
+	DataFiles() []string
+}
