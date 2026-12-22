@@ -18,12 +18,6 @@ package reader
 
 import "github.com/Jersey276/create-metro-planner/internal/model"
 
-// Save is a Minecraft save opened for reading.
-type Save struct {
-	// Path est le dossier de la sauvegarde. Il n'est jamais écrit.
-	Path string
-}
-
 // Extractor reads one aspect of a save into the model.
 //
 // Chaque extracteur déclare le mod dont il dépend, afin que l'orchestrateur ne
