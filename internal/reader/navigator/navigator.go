@@ -32,7 +32,7 @@ func (Extractor) RequiredMod() string { return model.ModNavigator }
 // DataFiles names the two Navigator files, which Extract reads separately.
 //
 // Les deux ne vont pas de pair : une map peut porter un global_settings vide et
-// un train_data peuplé — Elderland est ce cas, 0 ligne mais 3 arrêts mesurés.
+// un train_data peuplé, sans aucune ligne mais avec des arrêts mesurés.
 // L'orchestrateur se règle donc sur ces fichiers et non sur l'état du mod, qui
 // vaut « déclaré » précisément là où les mesures existent.
 func (Extractor) DataFiles() []string {

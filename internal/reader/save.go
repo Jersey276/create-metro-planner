@@ -18,9 +18,9 @@ type Save struct {
 	// Path est le dossier de la sauvegarde. Il n'est jamais écrit.
 	Path string
 
-	// Un décodage de create_tracks.dat coûte 352 ms et 269 Mio sur la map
-	// principale — l'arborescence NBT pèse 190 fois le fichier. Deux extracteurs
-	// le lisent, d'où un décodage unique partagé plutôt qu'un par extracteur.
+	// Décoder create_tracks.dat est coûteux et l'arborescence NBT pèse bien plus
+	// que le fichier. Plusieurs extracteurs le lisent, d'où un décodage unique
+	// partagé plutôt qu'un par extracteur.
 	once  sync.Once
 	root  nbt.Compound
 	rdErr error

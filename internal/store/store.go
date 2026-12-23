@@ -24,7 +24,7 @@ var schemaSQL string
 //
 // Elle change dès qu'une migration devient nécessaire pour relire un fichier
 // existant : ajout d'une table, d'une colonne NOT NULL, changement de contrainte.
-// La PROCÉDURE de migration reste à écrire (manque M-07) ; cette constante en est
+// La PROCÉDURE de migration reste à écrire ; cette constante en est
 // le préalable, puisqu'elle seule dit de quelle version on part.
 const SchemaVersion = 1
 

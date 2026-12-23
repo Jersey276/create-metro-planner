@@ -49,8 +49,8 @@ var fillers = []filler{
 
 // insertEach prepares one statement and runs it over n rows.
 //
-// Une requête préparée et non n requêtes distinctes : Midway compte 6 173
-// tronçons et 3 334 cantons, que SQLite analyserait autant de fois.
+// Une requête préparée et non n requêtes distinctes : les tronçons et les
+// cantons se comptent par milliers, que SQLite analyserait autant de fois.
 func insertEach(tx *sql.Tx, what, query string, n int, args func(i int) []any) error {
 	if n == 0 {
 		return nil
@@ -302,7 +302,7 @@ func fillCarriages(tx *sql.Tx, w *model.World) error {
 // fillMeasured writes Navigator's measured times.
 //
 // LegTicks est un pointeur : −1 dans la sauvegarde veut dire « jamais
-// chronométré » (D-26), et la colonne est nullable pour que l'interface puisse
+// chronométré », et la colonne est nullable pour que l'interface puisse
 // montrer qu'un temps est estimé plutôt que mesuré.
 func fillMeasured(tx *sql.Tx, w *model.World) error {
 	return insertEach(tx, "temps mesurés",

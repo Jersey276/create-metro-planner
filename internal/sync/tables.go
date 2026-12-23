@@ -9,7 +9,7 @@ package sync
 // déjà sur la table parente.
 //
 // Deux tables restent vides à l'issue du lot 1, et c'est délibéré :
-// extrait_track_point faute de points nommés dans les deux maps (écart E-09) et
+// extrait_track_point faute de points nommés dans les deux maps et
 // extrait_composition parce que les compositions n'existent qu'au lot 2. Elles
 // sont quand même vidées, pour qu'un import n'hérite jamais de l'état d'un autre.
 var extractedTables = []string{

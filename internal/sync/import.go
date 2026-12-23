@@ -23,9 +23,8 @@ type Result struct {
 // fichier projet dans son état antérieur plutôt qu'amputé de la moitié de son
 // réseau. Les tables saisi_* ne sont jamais touchées.
 func Import(db *store.DB, savePath, toolVersion string) (*Result, error) {
-	// La lecture précède la transaction : elle est longue (environ 450 ms sur la
-	// map principale) et ne concerne pas la base, la garder dedans tiendrait le
-	// verrou d'écriture pour rien.
+	// La lecture précède la transaction : elle est longue et ne concerne pas la
+	// base, la garder dedans tiendrait le verrou d'écriture pour rien.
 	w, err := ExtractSave(savePath)
 	if err != nil {
 		return nil, err
@@ -58,7 +57,7 @@ func Import(db *store.DB, savePath, toolVersion string) (*Result, error) {
 	if err := writeChanges(tx, id, changes); err != nil {
 		return nil, err
 	}
-	conflicts, err := findConflicts(tx, after)
+	conflicts, err := findConflicts(tx, before, after)
 	if err != nil {
 		return nil, err
 	}
@@ -89,10 +88,9 @@ func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 
 // recordImport opens the import's header row.
 //
-// Écrite AVANT la reconstruction et marquée « running » : si le programme meurt
-// en cours de route, la transaction n'est pas validée et la ligne disparaît avec
-// elle — l'état « running » n'est donc jamais visible, mais il porte la
-// contrainte qui interdit d'oublier de conclure.
+// Écrite avant la reconstruction parce que les changements et les conflits ont
+// besoin de son identifiant. Son statut « running » n'est jamais visible : la
+// transaction qui la porte n'est validée qu'une fois l'import conclu.
 func recordImport(tx *sql.Tx, toolVersion string) (int64, error) {
 	res, err := tx.Exec(
 		`INSERT INTO sync_import (started_at, tool_version, status) VALUES (?, ?, 'running')`,

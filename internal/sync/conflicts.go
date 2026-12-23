@@ -42,11 +42,28 @@ var entered = []struct {
 // nouvelle sauvegarde, et une saisie dont l'UUID ne s'y retrouve plus est
 // orpheline. Rien n'est supprimé — tant que le conflit n'est pas résolu, la
 // saisie reste, l'outil ne décidant pas à la place du joueur.
-func findConflicts(tx *sql.Tx, after *snapshot) ([]conflict, error) {
+//
+// Il faut DISPARAÎTRE pour faire conflit, et non simplement manquer : une saisie
+// que l'état antérieur ne connaissait pas davantage ne désigne rien que cet
+// import ait retiré. Sans ce filtre, une ligne créée à la main par le joueur —
+// qui par nature n'est dans aucune sauvegarde — se verrait signalée supprimée à
+// chaque import.
+func findConflicts(tx *sql.Tx, before, after *snapshot) ([]conflict, error) {
 	alive := map[string]map[string]map[string]string{
 		entityStation: after.stations,
 		entityLine:    after.lines,
 		entityTrain:   after.trains,
+	}
+
+	gone := map[string]map[string]map[string]string{
+		entityStation: before.stations,
+		entityLine:    before.lines,
+		entityTrain:   before.trains,
+	}
+
+	raised, err := alreadyRaised(tx)
+	if err != nil {
+		return nil, err
 	}
 
 	var out []conflict
@@ -61,8 +78,15 @@ func findConflicts(tx *sql.Tx, after *snapshot) ([]conflict, error) {
 				if _, still := alive[e.kind][uuid]; still || seen[uuid] {
 					continue
 				}
+				if _, had := gone[e.kind][uuid]; !had {
+					continue
+				}
 				seen[uuid] = true
-				out = append(out, conflict{entityType: e.kind, uuid: uuid, reason: e.reason})
+				c := conflict{entityType: e.kind, uuid: uuid, reason: e.reason}
+				if raised[c.key()] {
+					continue
+				}
+				out = append(out, c)
 			}
 		}
 	}
@@ -87,6 +111,33 @@ func readUUIDs(tx *sql.Tx, query string) ([]string, error) {
 	}
 	return out, rows.Err()
 }
+
+// alreadyRaised lists the conflicts a previous import has already recorded.
+//
+// Un conflit porte sur un couple (entité, raison), pas sur un import : une fois
+// posé, il attend l'arbitrage du joueur aussi longtemps qu'il le faut. Le
+// réinscrire à chaque import noierait sa décision — un « kept » suivi de trois
+// « pending » sur la même gare ne veut plus rien dire.
+func alreadyRaised(tx *sql.Tx) (map[string]bool, error) {
+	rows, err := tx.Query(`SELECT entity_type, entity_uuid, reason FROM sync_conflict`)
+	if err != nil {
+		return nil, fmt.Errorf("conflits déjà signalés : %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := map[string]bool{}
+	for rows.Next() {
+		var kind, uuid, reason string
+		if err := rows.Scan(&kind, &uuid, &reason); err != nil {
+			return nil, fmt.Errorf("conflits déjà signalés : %w", err)
+		}
+		out[kind+"\x00"+uuid+"\x00"+reason] = true
+	}
+	return out, rows.Err()
+}
+
+// key identifies a conflict across imports.
+func (c conflict) key() string { return c.entityType + "\x00" + c.uuid + "\x00" + c.reason }
 
 // writeConflicts stores the conflicts as pending.
 //

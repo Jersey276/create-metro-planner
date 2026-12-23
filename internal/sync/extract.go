@@ -43,7 +43,7 @@ func activeMods(ms []model.Mod) map[string]bool {
 // Deux garde-fous, dans cet ordre. Les fichiers déclarés priment : ils disent si
 // l'extracteur a un objet, là où l'état du mod ne le dit pas — Navigator vaut
 // « déclaré » sur une map dont global_settings est vide et train_data peuplé, et
-// s'en remettre au mod y perdrait les mesures (R-24). L'état du mod ne sert donc
+// s'en remettre au mod y perdrait les mesures. L'état du mod ne sert donc
 // qu'aux extracteurs qui ne nomment aucun fichier.
 func runnable(e reader.Extractor, s *reader.Save, active map[string]bool) bool {
 	if fs, ok := e.(reader.FileSet); ok {
