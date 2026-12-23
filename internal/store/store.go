@@ -20,6 +20,14 @@ import (
 //go:embed schema.sql
 var schemaSQL string
 
+// SchemaVersion is the version of the embedded schema, written to meta.
+//
+// Elle change dès qu'une migration devient nécessaire pour relire un fichier
+// existant : ajout d'une table, d'une colonne NOT NULL, changement de contrainte.
+// La PROCÉDURE de migration reste à écrire (manque M-07) ; cette constante en est
+// le préalable, puisqu'elle seule dit de quelle version on part.
+const SchemaVersion = 1
+
 // Schema returns the SQL that builds an empty project file.
 //
 // Exposé pour que la recette puisse comparer le schéma appliqué à sa source
