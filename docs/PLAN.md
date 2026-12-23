@@ -92,6 +92,8 @@ Ce lot lit la sauvegarde sans la modifier et construit le fichier projet sur leq
 
 ## Lot 2 : Lignes, horaires et trains
 
+> Document du lot : [`lots/lot-2.md`](lots/lot-2.md) — préparé, non démarré.
+
 C'est le lot prioritaire : il donne une vue claire de chaque ligne, de ses horaires et des trains qui la desservent.
 
 **Lignes et horaires**
