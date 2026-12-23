@@ -17,35 +17,47 @@ const (
 	entityTrain   = "train"
 )
 
+// fields holds one entity's comparable columns, by column name.
+type fields map[string]string
+
 // snapshot is the state the report compares against, read before the wipe.
 //
-// Il faut relever AVANT de vider : la reconstruction n'est pas un diff appliqué
-// à l'existant, elle écrase. Seuls les champs comparés sont retenus, inutile de
-// recharger un réseau entier en mémoire pour en rapprocher trois colonnes.
-type snapshot struct {
-	stations map[string]map[string]string
-	lines    map[string]map[string]string
-	trains   map[string]map[string]string
+// Indexée par type d'entité, puis par UUID. Il faut relever AVANT de vider : la
+// reconstruction n'est pas un diff appliqué à l'existant, elle écrase. Seuls les
+// champs comparés sont retenus, inutile de recharger un réseau entier en mémoire
+// pour en rapprocher trois colonnes.
+type snapshot map[string]map[string]fields
+
+// tracked describes, per entity type, what the report compares.
+//
+// Une table plutôt qu'un champ par type : les trois se lisent, se comparent et
+// se cherchent exactement pareil, et suivre une quatrième entité ne doit pas
+// demander de retoucher quatre endroits.
+var tracked = []struct {
+	kind   string
+	query  string
+	fields []string
+}{
+	{entityStation,
+		`SELECT uuid, name, graph_uuid, block_x, block_y, block_z FROM extrait_station`,
+		[]string{"name", "graph_uuid", "block_x", "block_y", "block_z"}},
+	{entityLine,
+		`SELECT uuid, raw_name, raw_color, category, status FROM extrait_line`,
+		[]string{"raw_name", "raw_color", "category", "status"}},
+	{entityTrain,
+		`SELECT uuid, name, line_uuid, graph_uuid, carriage_count FROM extrait_train`,
+		[]string{"name", "line_uuid", "graph_uuid", "carriage_count"}},
 }
 
 // takeSnapshot reads the comparable fields of the tracked entities.
-func takeSnapshot(tx *sql.Tx) (*snapshot, error) {
-	s := &snapshot{}
-	var err error
-	if s.stations, err = readFields(tx,
-		`SELECT uuid, name, graph_uuid, block_x, block_y, block_z FROM extrait_station`,
-		"name", "graph_uuid", "block_x", "block_y", "block_z"); err != nil {
-		return nil, err
-	}
-	if s.lines, err = readFields(tx,
-		`SELECT uuid, raw_name, raw_color, category, status FROM extrait_line`,
-		"raw_name", "raw_color", "category", "status"); err != nil {
-		return nil, err
-	}
-	if s.trains, err = readFields(tx,
-		`SELECT uuid, name, line_uuid, graph_uuid, carriage_count FROM extrait_train`,
-		"name", "line_uuid", "graph_uuid", "carriage_count"); err != nil {
-		return nil, err
+func takeSnapshot(tx *sql.Tx) (snapshot, error) {
+	s := make(snapshot, len(tracked))
+	for _, t := range tracked {
+		rows, err := readFields(tx, t.query, t.fields...)
+		if err != nil {
+			return nil, err
+		}
+		s[t.kind] = rows
 	}
 	return s, nil
 }
@@ -57,18 +69,18 @@ func takeSnapshot(tx *sql.Tx) (*snapshot, error) {
 // champ a bougé. Un NULL devient la chaîne vide, qui est aussi ce que le modèle
 // porte pour un champ absent : nullString écrit NULL pour une chaîne vide, les
 // deux représentations se rejoignent donc et la comparaison reste symétrique.
-func readFields(tx *sql.Tx, query string, fields ...string) (map[string]map[string]string, error) {
+func readFields(tx *sql.Tx, query string, cols ...string) (map[string]fields, error) {
 	rows, err := tx.Query(query)
 	if err != nil {
 		return nil, fmt.Errorf("relevé de l'état antérieur : %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
-	out := map[string]map[string]string{}
+	out := map[string]fields{}
 	for rows.Next() {
 		var uuid string
-		vals := make([]sql.NullString, len(fields))
-		dst := make([]any, 0, len(fields)+1)
+		vals := make([]sql.NullString, len(cols))
+		dst := make([]any, 0, len(cols)+1)
 		dst = append(dst, &uuid)
 		for i := range vals {
 			dst = append(dst, &vals[i])
@@ -76,8 +88,8 @@ func readFields(tx *sql.Tx, query string, fields ...string) (map[string]map[stri
 		if err := rows.Scan(dst...); err != nil {
 			return nil, fmt.Errorf("relevé de l'état antérieur : %w", err)
 		}
-		row := make(map[string]string, len(fields))
-		for i, f := range fields {
+		row := make(fields, len(cols))
+		for i, f := range cols {
 			row[f] = vals[i].String
 		}
 		out[uuid] = row
@@ -96,11 +108,11 @@ type change struct {
 }
 
 // diff compares two snapshots, in the tracked types' order.
-func diff(before, after *snapshot) []change {
+func diff(before, after snapshot) []change {
 	var out []change
-	out = append(out, diffKind(entityStation, before.stations, after.stations)...)
-	out = append(out, diffKind(entityLine, before.lines, after.lines)...)
-	out = append(out, diffKind(entityTrain, before.trains, after.trains)...)
+	for _, t := range tracked {
+		out = append(out, diffKind(t.kind, before[t.kind], after[t.kind])...)
+	}
 	return out
 }
 
@@ -109,7 +121,7 @@ func diff(before, after *snapshot) []change {
 // Une entité ajoutée ou retirée vaut une ligne sans champ ; une entité modifiée
 // en vaut une PAR CHAMP, parce que le rapport sert à expliquer ce qui a changé
 // et qu'« une gare a bougé » ne le dit pas.
-func diffKind(kind string, before, after map[string]map[string]string) []change {
+func diffKind(kind string, before, after map[string]fields) []change {
 	var out []change
 	for uuid := range after {
 		if _, had := before[uuid]; !had {

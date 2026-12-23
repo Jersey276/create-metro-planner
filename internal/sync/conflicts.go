@@ -48,19 +48,7 @@ var entered = []struct {
 // import ait retiré. Sans ce filtre, une ligne créée à la main par le joueur —
 // qui par nature n'est dans aucune sauvegarde — se verrait signalée supprimée à
 // chaque import.
-func findConflicts(tx *sql.Tx, before, after *snapshot) ([]conflict, error) {
-	alive := map[string]map[string]map[string]string{
-		entityStation: after.stations,
-		entityLine:    after.lines,
-		entityTrain:   after.trains,
-	}
-
-	gone := map[string]map[string]map[string]string{
-		entityStation: before.stations,
-		entityLine:    before.lines,
-		entityTrain:   before.trains,
-	}
-
+func findConflicts(tx *sql.Tx, before, after snapshot) ([]conflict, error) {
 	raised, err := alreadyRaised(tx)
 	if err != nil {
 		return nil, err
@@ -75,10 +63,10 @@ func findConflicts(tx *sql.Tx, before, after *snapshot) ([]conflict, error) {
 				return nil, err
 			}
 			for _, uuid := range uuids {
-				if _, still := alive[e.kind][uuid]; still || seen[uuid] {
+				if _, still := after[e.kind][uuid]; still || seen[uuid] {
 					continue
 				}
-				if _, had := gone[e.kind][uuid]; !had {
+				if _, had := before[e.kind][uuid]; !had {
 					continue
 				}
 				seen[uuid] = true

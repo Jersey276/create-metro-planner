@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Jersey276/create-metro-planner/internal/model"
 	"github.com/Jersey276/create-metro-planner/internal/store"
 	sync "github.com/Jersey276/create-metro-planner/internal/sync"
 )
@@ -103,6 +104,74 @@ func TestExtractedTablesAreOrderedByDependency(t *testing.T) {
 				t.Errorf("%s (rang %d) dépend de %s (rang %d) : le remplissage "+
 					"violerait la clé étrangère", child, rank[child], parent, rank[parent])
 			}
+		}
+	}
+}
+
+// Les tables des remplisseurs sont un sous-ensemble ordonné de la liste de
+// vidage. Deux tables n'ont pas de remplisseur et c'est voulu — elles restent
+// vides à l'issue du lot 1 — mais l'inverse serait un défaut : un remplisseur
+// écrirait dans une table que le vidage ignore, et l'import accumulerait.
+func TestEveryFillerTableIsCleared(t *testing.T) {
+	cleared := sync.ExtractedTables()
+	rank := make(map[string]int, len(cleared))
+	for i, table := range cleared {
+		rank[table] = i
+	}
+
+	last := -1
+	for _, table := range sync.FillerTables() {
+		i, listed := rank[table]
+		if !listed {
+			t.Errorf("%s a un remplisseur mais n'est jamais vidée", table)
+			continue
+		}
+		if i <= last {
+			t.Errorf("%s est remplie hors de l'ordre des clés étrangères", table)
+		}
+		last = i
+	}
+}
+
+// Toute table préservée qui dépend de extrait_train en ON DELETE CASCADE doit
+// figurer dans cascadeFromTrains : l'extracteur de trains tourne toujours, et
+// sans mise de côté le vidage de sa table emporterait les lignes préservées.
+// Le schéma est la source, cette liste n'en est qu'un reflet.
+func TestEveryPreservedCascadeIsStashed(t *testing.T) {
+	db := newProject(t)
+	stashed := map[string]bool{}
+	for _, table := range sync.CascadeFromTrains() {
+		stashed[table] = true
+	}
+
+	for _, table := range sync.PreservedTables(model.ModNavigator) {
+		rows, err := db.SQL().Query(
+			`SELECT "table", on_delete FROM pragma_foreign_key_list(?)`, table)
+		if err != nil {
+			t.Fatalf("clés étrangères de %s : %v", table, err)
+		}
+		var cascades bool
+		for rows.Next() {
+			var parent, onDelete string
+			if err := rows.Scan(&parent, &onDelete); err != nil {
+				_ = rows.Close()
+				t.Fatalf("scan : %v", err)
+			}
+			if parent == "extrait_train" && onDelete == "CASCADE" {
+				cascades = true
+			}
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			t.Fatalf("parcours : %v", err)
+		}
+		_ = rows.Close()
+
+		if cascades && !stashed[table] {
+			t.Errorf("%s est préservée et cascade depuis extrait_train, mais n'est pas mise de côté", table)
+		}
+		if !cascades && stashed[table] {
+			t.Errorf("%s est mise de côté sans cascader depuis extrait_train", table)
 		}
 	}
 }
