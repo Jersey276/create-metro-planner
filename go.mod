@@ -2,7 +2,10 @@ module github.com/Jersey276/create-metro-planner
 
 go 1.27.5
 
-require modernc.org/sqlite v1.64.0
+require (
+	github.com/goccy/go-yaml v1.19.2
+	modernc.org/sqlite v1.64.0
+)
 
 require (
 	github.com/dustin/go-humanize v1.1.0 // indirect

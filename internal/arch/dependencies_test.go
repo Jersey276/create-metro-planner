@@ -108,3 +108,16 @@ func TestNoPackageLinksCgo(t *testing.T) {
 		}
 	}
 }
+
+// exchange ne lit jamais la sauvegarde : il n'échange que des données saisies,
+// et SQLite est sa seule source. S'il se mettait à lire une map, l'export
+// cesserait d'être un miroir de ce que le joueur a saisi.
+func TestExchangeDoesNotReadSaves(t *testing.T) {
+	for _, dep := range deps(t, module+"/internal/exchange") {
+		if strings.HasSuffix(dep, "/internal/nbt") ||
+			strings.Contains(dep, "/internal/reader") ||
+			strings.HasSuffix(dep, "/internal/anvil") {
+			t.Errorf("exchange importe %s : l'échange ne porte que des données saisies", dep)
+		}
+	}
+}
