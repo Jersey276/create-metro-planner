@@ -50,16 +50,12 @@ func parseSchedule(t nbt.Compound) (*model.Schedule, error) {
 		if !ok {
 			return nil, fmt.Errorf("Runtime/Schedule/Entries[%d] n'est pas un compound", i)
 		}
-		entry, err := parseEntry(e, i)
-		if err != nil {
-			return nil, fmt.Errorf("Runtime/Schedule/Entries[%d] : %w", i, err)
-		}
-		out.Entries = append(out.Entries, entry)
+		out.Entries = append(out.Entries, parseEntry(e, i))
 	}
 	return out, nil
 }
 
-func parseEntry(e nbt.Compound, index int) (model.ScheduleEntry, error) {
+func parseEntry(e nbt.Compound, index int) model.ScheduleEntry {
 	id := nbt.GetStringOr(e, "", "Instruction", "Id")
 	kind, known := kindByInstruction[id]
 	if !known {
@@ -70,17 +66,13 @@ func parseEntry(e nbt.Compound, index int) (model.ScheduleEntry, error) {
 	switch kind {
 	case model.EntryStop, model.EntryWaypoint:
 		entry.Destination = nbt.GetStringOr(e, "", "Instruction", "Data", "Text")
-		dwell, err := dwellTicks(e)
-		if err != nil {
-			return entry, err
-		}
-		entry.DwellTicks = dwell
+		entry.DwellTicks, entry.Anomaly = dwellTicks(e)
 	case model.EntrySection:
-		entry.LineUUID = nbt.GetUUIDOr(e, "", "Instruction", "Data", "TrainLine")
-		entry.CategoryUUID = nbt.GetUUIDOr(e, "", "Instruction", "Data", "TrainCategory")
+		entry.LineUUID = optionalUUID(e, "TrainLine")
+		entry.CategoryUUID = optionalUUID(e, "TrainCategory")
 		entry.IncludePrevious = nbt.GetBoolOr(e, false, "Instruction", "Data", "IncludePreviousStation")
 	}
-	return entry, nil
+	return entry
 }
 
 // dwellTicks returns the first create:delay of an entry, in ticks.
@@ -88,18 +80,22 @@ func parseEntry(e nbt.Compound, index int) (model.ScheduleEntry, error) {
 // Conditions est une liste de groupes : les groupes s'enchaînent en « ou », les
 // conditions d'un groupe en « et ». Les deux maps n'en portent qu'un par entrée ;
 // c'est le premier délai rencontré qui fait foi.
-func dwellTicks(e nbt.Compound) (*int64, error) {
+//
+// Un délai illisible rend nil et une anomalie, jamais une erreur : il ne doit
+// pas faire perdre le reste de la sauvegarde, et le convertir au hasard
+// fausserait le temps d'arrêt sans le dire.
+func dwellTicks(e nbt.Compound) (*int64, string) {
 	groups, err := nbt.GetList(e, "Conditions")
 	if err != nil {
 		if errors.Is(err, nbt.ErrFieldMissing) {
-			return nil, nil
+			return nil, ""
 		}
-		return nil, fmt.Errorf("conditions : %w", err)
+		return nil, fmt.Sprintf("conditions : %v", err)
 	}
 	for _, gv := range groups {
 		group, ok := gv.([]any)
 		if !ok {
-			return nil, fmt.Errorf("conditions : groupe de type %T", gv)
+			return nil, fmt.Sprintf("conditions : groupe de type %T", gv)
 		}
 		for _, cv := range group {
 			c, ok := cv.(nbt.Compound)
@@ -109,11 +105,26 @@ func dwellTicks(e nbt.Compound) (*int64, error) {
 			unit := nbt.GetIntOr(c, -1, "Data", "TimeUnit")
 			factor, ok := ticksPerUnit[unit]
 			if !ok {
-				return nil, fmt.Errorf("create:delay : unité de temps %d inconnue", unit)
+				return nil, fmt.Sprintf("create:delay : unité de temps %d inconnue", unit)
 			}
 			ticks := nbt.GetIntOr(c, 0, "Data", "Value") * factor
-			return &ticks, nil
+			return &ticks, ""
 		}
 	}
-	return nil, nil
+	return nil, ""
 }
+
+// optionalUUID reads a section's line or category, "" when it designates none.
+//
+// Un UUID tout à zéro est la façon conventionnelle d'écrire « aucun » : le
+// prendre au mot créerait une ligne fantôme, à laquelle tous les trains de ces
+// sections seraient rattachés.
+func optionalUUID(e nbt.Compound, field string) string {
+	uuid := nbt.GetUUIDOr(e, "", "Instruction", "Data", field)
+	if uuid == nilUUID {
+		return ""
+	}
+	return uuid
+}
+
+const nilUUID = "00000000-0000-0000-0000-000000000000"

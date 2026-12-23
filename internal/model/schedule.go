@@ -29,8 +29,13 @@ type ScheduleEntry struct {
 	Instruction string
 	Destination string
 	// nil sans condition create:delay : un point de passage n'a pas d'arrêt.
+	// nil aussi quand le délai est illisible, ce que dit alors Anomaly.
 	DwellTicks *int64
-	// Renseignés pour une section seulement.
+	// Vide si l'entrée est lisible. Une entrée étrange est gardée et signalée
+	// plutôt que de faire échouer la lecture de toute la sauvegarde.
+	Anomaly string
+	// Renseignés pour une section seulement. Vide quand la section ne désigne
+	// aucune ligne : ses arrêts ne sont alors rattachés à rien.
 	LineUUID     string
 	CategoryUUID string
 	// La section commence à l'arrêt qui précède l'instruction, et non au

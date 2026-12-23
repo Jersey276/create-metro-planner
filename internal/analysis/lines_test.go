@@ -289,3 +289,38 @@ func TestATrainWithoutScheduleIsLeftAlone(t *testing.T) {
 		t.Errorf("lignes %v, rattachement %v : attendu rien", w.Lines, w.Trains[0].LineUUIDs)
 	}
 }
+
+// Une section sans ligne ne verse ses arrêts dans aucune ligne, et n'empêche pas
+// le train de se rattacher aux autres sections de son horaire.
+func TestASectionWithoutLineAttachesNothing(t *testing.T) {
+	w := &model.World{Trains: []model.Train{{UUID: "t1", Schedule: cyclic(
+		travel(0, "L", false), stop(1, "A"),
+		travel(2, "", false), stop(3, "Dépôt"),
+	)}}}
+	DeriveLines(w)
+
+	if len(w.Lines) != 1 {
+		t.Fatalf("%d lignes, attendu 1 : une section sans ligne en a créé une", len(w.Lines))
+	}
+	if got := destinations(lineByUUID(t, w, "L")); !slices.Equal(got, []string{"A"}) {
+		t.Errorf("desserte de L = %v, attendu [A]", got)
+	}
+	if w.Trains[0].LineUUID != "L" {
+		t.Errorf("LineUUID = %q, attendu L", w.Trains[0].LineUUID)
+	}
+}
+
+// Une ligne que Navigator déclare et qu'aucun horaire n'emploie reste active :
+// elle n'est pas supprimée, peut-être en cours de construction. C'est un
+// signalement « ligne sans train », pas un passage en historique.
+func TestAnUnscheduledNavigatorLineStaysActive(t *testing.T) {
+	w := &model.World{
+		Lines:  []model.Line{{UUID: "L", Origin: model.OriginNavigator, Status: model.StatusActive}},
+		Trains: []model.Train{{UUID: "t1", Schedule: cyclic(travel(0, "X", false), stop(1, "A"))}},
+	}
+	DeriveLines(w)
+
+	if l := lineByUUID(t, w, "L"); l.Status != model.StatusActive || len(l.Stops) != 0 {
+		t.Errorf("ligne sans horaire = %+v, attendu active et sans desserte", l)
+	}
+}

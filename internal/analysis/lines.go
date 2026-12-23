@@ -16,6 +16,9 @@ import (
 // et leur catégorie ; une ligne citée par un horaire et inconnue de Navigator
 // est ajoutée sans nom. Un horaire sans aucune section devient une ligne
 // d'origine « schedule », identifiée par l'empreinte de sa desserte.
+//
+// Une ligne Navigator qu'aucun horaire n'emploie garde son statut : déclarée
+// mais sans train, elle n'est pas supprimée pour autant.
 func DeriveLines(w *model.World) {
 	d := deriver{
 		stations:   indexStations(w.Stations),

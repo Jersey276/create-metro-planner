@@ -104,17 +104,60 @@ func TestAScheduleOfTheWrongTypeIsAnError(t *testing.T) {
 	}
 }
 
-// Une unité de délai inconnue fait échouer la lecture : la convertir au hasard
-// fausserait tous les temps d'arrêt de la ligne.
-func TestAnUnknownTimeUnitIsAnError(t *testing.T) {
-	entry := nbt.Compound{
+func delayEntry(delay nbt.Compound) nbt.Compound {
+	return nbt.Compound{
 		"Instruction": nbt.Compound{"Id": "create:destination", "Data": nbt.Compound{"Text": "A"}},
-		"Conditions": []any{[]any{nbt.Compound{
-			"Id": "create:delay", "Data": nbt.Compound{"Value": int32(5), "TimeUnit": int32(9)},
-		}}},
+		"Conditions":  []any{[]any{delay}},
 	}
-	_, err := parseEntry(entry, 0)
-	if err == nil || !strings.Contains(err.Error(), "9") {
-		t.Errorf("unité 9 : %v, attendu une erreur qui la nomme", err)
+}
+
+// Un délai illisible ne fait pas échouer la lecture : l'entrée est gardée,
+// sans temps d'arrêt, et l'anomalie la nomme. La convertir au hasard fausserait
+// le temps d'arrêt ; échouer ferait perdre toute la sauvegarde.
+func TestAnUnreadableDelayIsKeptAsAnAnomaly(t *testing.T) {
+	cases := map[string]nbt.Compound{
+		"unité inconnue": delayEntry(nbt.Compound{
+			"Id": "create:delay", "Data": nbt.Compound{"Value": int32(5), "TimeUnit": int32(9)},
+		}),
+		"unité absente": delayEntry(nbt.Compound{
+			"Id": "create:delay", "Data": nbt.Compound{"Value": int32(5)},
+		}),
+		"groupe mal formé": {
+			"Instruction": nbt.Compound{"Id": "create:destination", "Data": nbt.Compound{"Text": "A"}},
+			"Conditions":  []any{"pas une liste"},
+		},
+	}
+	for name, raw := range cases {
+		t.Run(name, func(t *testing.T) {
+			sch, err := parseSchedule(nbt.Compound{"Runtime": nbt.Compound{
+				"Schedule": nbt.Compound{"Entries": []any{raw}},
+			}})
+			if err != nil {
+				t.Fatalf("lecture : %v, attendu aucune erreur", err)
+			}
+			e := sch.Entries[0]
+			if e.DwellTicks != nil || e.Anomaly == "" || e.Destination != "A" {
+				t.Errorf("entrée = %+v, attendu gardée, sans délai, avec une anomalie", e)
+			}
+		})
+	}
+	unit := parseEntry(delayEntry(nbt.Compound{
+		"Id": "create:delay", "Data": nbt.Compound{"Value": int32(5), "TimeUnit": int32(9)},
+	}), 0)
+	if !strings.Contains(unit.Anomaly, "9") {
+		t.Errorf("anomalie %q : attendu qu'elle nomme l'unité 9", unit.Anomaly)
+	}
+}
+
+// Une section dont la ligne est un UUID nul ne désigne aucune ligne : la
+// prendre au mot créerait une ligne fantôme 00000000-….
+func TestANilLineUUIDMeansNoLine(t *testing.T) {
+	zero := []int32{0, 0, 0, 0}
+	e := parseEntry(nbt.Compound{"Instruction": nbt.Compound{
+		"Id":   "createrailwaysnavigator:travel_section",
+		"Data": nbt.Compound{"TrainLine": zero, "TrainCategory": zero},
+	}}, 0)
+	if e.Kind != model.EntrySection || e.LineUUID != "" || e.CategoryUUID != "" {
+		t.Errorf("section = %+v, attendu une section sans ligne ni catégorie", e)
 	}
 }
