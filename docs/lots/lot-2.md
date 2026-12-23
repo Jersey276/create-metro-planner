@@ -2,11 +2,15 @@
 
 Statut : **préparé, non démarré** · Préparé le 23/12/2026
 Branche : `lot/2-lignes-horaires-trains`
+Issue de lot : [#13](https://github.com/Jersey276/create-metro-planner/issues/13)
 
 C'est le lot prioritaire du plan : il donne une vue claire de chaque ligne, de ses
 horaires et des trains qui la desservent. C'est aussi **le premier lot qui a une
 interface** : le lot 1 a livré des paquets fonctionnels mais aucun point d'entrée
 (P-05 du lot 1), donc rien de ce qui a été lu n'est encore visible.
+
+Les issues du lot ont été rédigées le 15/12/2026, avant le lot 1. Ce document les
+reprend et les met à jour avec ce que le lot 1 a livré depuis.
 
 ---
 
@@ -16,104 +20,127 @@ interface** : le lot 1 a livré des paquets fonctionnels mais aucun point d'entr
 
 | Inclus | Exclu |
 | --- | --- |
-| Point d'entrée : lancer un import et un export YAML depuis l'outil | Réseaux et règles (lot 3) |
-| Lecture des horaires Create : arrêts, points de passage, temps d'arrêt | Mesure des quais, électrification des voies (lot 4) |
-| Lignes : Navigator, déduites des horaires, saisies à la main | Carte du réseau (lot 5) |
-| Résolution des destinations et détection des incohérences | Simulation de flux, optimiseur (lot 6) |
-| Temps de parcours mesurés, estimés en repli | Tarification (lot 7) |
-| Trains : capacité, rôle des wagons, correction manuelle | Résolution des conflits de synchronisation dans l'interface : **voir E-13** |
+| Lignes : Navigator, déduites des horaires, saisies à la main | Réseaux et règles (lot 3) |
+| Horaires Create : arrêts, points de passage, temps d'arrêt | Mesure des quais, électrification des voies (lot 4) |
+| Temps de parcours mesurés, estimés en repli | Carte du réseau (lot 5) |
+| Détection des incohérences | Simulation de flux, optimiseur (lot 6) |
+| Trains : capacité, rôle des wagons, correction manuelle | Tarification (lot 7) |
 | Compositions déduites par regroupement, nom et livrées saisis | |
-| Métrique : trafic potentiel par ligne | |
-| Vues « lignes », « trains » et « compositions » de l'interface | |
+| Vues « lignes », « gares », « trains », « compositions » et trafic potentiel | |
+| Point d'entrée : lancer un import et un export YAML depuis l'outil (E-13) | |
 
 ### 1.2 Ce que le lot 1 a déjà posé
 
-Le schéma du lot est **déjà appliqué**, et les tables de sortie existent :
-
-| Table | Rôle | État |
+| Table | Rôle | État au 23/12 |
 | --- | --- | --- |
-| `extrait_line`, `extrait_line_stop` | lignes et desserte, avec `is_waypoint` et `destination` brute | créées, remplies **pour Navigator seul** |
-| `extrait_train`, `extrait_carriage` | trains et wagons, avec `line_uuid`, `role`, `seats`, `storage_slots` | trains remplis ; `line_uuid`, `role`, `seats`, `storage_slots` **vides** |
-| `extrait_composition`, `extrait_train.composition_id` | compositions déduites | créées, **vides** |
-| `extrait_measured_time`, `extrait_train_service` | temps mesurés par Navigator | remplies |
-| `saisi_line`, `saisi_carriage_role`, `saisi_composition`, `saisi_livery` | nom, couleur, rôle forcé, nom et livrées de composition | créées, exportables en YAML |
-| `vue_line`, `vue_carriage` | nom affiché (saisie d'abord, lecture en repli) et rôle effectif | créées |
+| `extrait_line` | lignes, avec `origin`, `status`, `raw_name`, `raw_color`, `category` | remplie **pour Navigator seul** : nom, couleur, 2 lignes historiques ; `category` vide (D-28) |
+| `extrait_line_stop` | desserte, avec `is_waypoint` et `destination` brute | **vide** : Navigator ne porte pas la desserte |
+| `extrait_train`, `extrait_carriage` | trains et wagons | remplis ; `line_uuid`, `role`, `seats`, `storage_slots`, `max_speed` **vides** |
+| `extrait_composition`, `extrait_train.composition_id` | compositions déduites | **vides** |
+| `extrait_measured_time`, `extrait_train_service` | temps mesurés par Navigator | remplies, −1 rendu « non mesuré » (D-26) |
+| `saisi_line`, `saisi_carriage_role`, `saisi_composition`, `saisi_livery` | données saisies | créées, exportables en YAML (F8 du lot 1) |
+| `vue_line`, `vue_carriage` | nom affiché, rôle effectif | créées |
 
-Le lot 1 lit aussi les 10 lignes de Navigator (nom, couleur, arrêts, lignes
-historiques) et les temps mesurés. Ce qui **n'est lu nulle part** — relevé le 23/12 sur
-le code : les instructions d'horaire `createrailwaysnavigator:travel_section` et
-`railways:waypoint_destination`, les conditions `create:delay`, la liste
-`Contraption/Seats`, le parcours de `Contraption/Blocks`.
+**Rien ne lit encore les horaires** : relevé le 23/12 sur le code, aucune occurrence de
+`travel_section`, `waypoint_destination` ni `create:delay` hors des commentaires, et
+`Contraption/Seats` n'est pas lue non plus.
 
 ### 1.3 Découpage en fonctionnalités
 
-Huit fonctionnalités. L'ordre suit trois contraintes : **rien ne se voit sans point
-d'entrée** (F1), **les trains n'ont besoin d'aucune ligne pour être lus** (F5 à F7 sont
-indépendantes de F2 à F4), et **une vue ne s'écrit qu'une fois ses données lues**.
+Les six fonctionnalités des issues sont reprises telles quelles. Une septième, le point
+d'entrée, est ajoutée par l'écart E-13.
 
-| # | Fonctionnalité | Dépend de | Pourquoi dans cet ordre |
-| --- | --- | --- | --- |
-| F1 | Point d'entrée : import, export YAML, vue d'ensemble | lot 1 | Sans lui, ni les recettes reportées du lot 1 (R-12 bis, R-12 quater, R-12 quinquies, R-28) ni les vues suivantes ne sont jouables. |
-| F2 | Horaires et lignes | F1 | Cœur du lot : lecture de `travel_section`, des points de passage et des temps d'arrêt, déduction des lignes sans Navigator. Vue « lignes ». |
-| F3 | Destinations et incohérences | F2 | Une destination se résout en gare ou en groupe de gares (L-07) ; ce qui ne se résout pas est signalé. |
-| F4 | Temps de parcours | F2 | Mesurés quand Navigator les porte, estimés en repli. L'estimation dépend de la vitesse (écart E-14). |
-| F5 | Capacité et rôle des wagons | F1 | Places, stockage, rôle déduit, correction à la main. Indépendante des lignes. |
-| F6 | Compositions | F5 | Regroupement par signature : demande des rôles fiables. |
-| F7 | Vue « trains » et « compositions » | F5, F6, F2 pour la ligne | Fiche d'un train, liste, compositions. |
-| F8 | Trafic potentiel par ligne | F2, F5 | Capacité par trajet × trajets par heure : demande les deux moitiés. |
+| # | Fonctionnalité | Issue | Dépend de | État |
+| --- | --- | --- | --- | --- |
+| F1 | Lignes et desserte depuis les horaires Create | [#14](https://github.com/Jersey276/create-metro-planner/issues/14) | lot 1 | ⬜ |
+| F2 | Nom, couleur et statut des lignes via Navigator | [#15](https://github.com/Jersey276/create-metro-planner/issues/15) | F1 | ⬜ — **largement livrée par le lot 1**, voir ci-dessous |
+| F3 | Capacité des wagons et rôles | [#16](https://github.com/Jersey276/create-metro-planner/issues/16) | lot 1 | ⬜ |
+| F4 | Compositions, noms et livrées | [#17](https://github.com/Jersey276/create-metro-planner/issues/17) | F3 | ⬜ |
+| F5 | Temps de parcours et incohérences | [#18](https://github.com/Jersey276/create-metro-planner/issues/18) | F1 | ⬜ |
+| F6 | Vues des lignes, trains et trafic potentiel | [#19](https://github.com/Jersey276/create-metro-planner/issues/19) | F1 à F5, F7 | ⬜ |
+| F7 | Point d'entrée : import, export YAML, conflits | *brouillon* | lot 1 | ⬜ |
 
-**F2 à F4 et F5 à F6 sont deux chaînes indépendantes** : elles ne partagent ni fichier
-source ni table de sortie, hormis `extrait_train.line_uuid` que F2 renseigne. Elles
-peuvent avancer en parallèle une fois F1 livrée.
+#### Ce qui peut avancer en parallèle
 
-L'essentiel d'abord (CLAUDE.md) : F1, F2 puis F5 forment le chemin critique. F4 et F8
-peuvent être livrées partiellement — la mesure sans l'estimation, par exemple — sans
-invalider le reste.
+Deux chaînes indépendantes, qui ne partagent ni fichier source ni table de sortie,
+hormis `extrait_train.line_uuid` que F1 renseigne :
+
+| Chaîne | Fonctionnalités | Condition d'entrée |
+| --- | --- | --- |
+| Lignes | **F1** → F2, F5 | aucune |
+| Trains | **F3** → F4 | aucune |
+| Interface | **F7** → F6 | F7 : aucune ; F6 : les deux chaînes |
+
+F1, F3 et F7 peuvent démarrer ensemble. L'essentiel d'abord (CLAUDE.md) : **F1 est le
+chemin critique**, F7 vient juste après parce que sans elle aucune recette manuelle
+n'est jouable.
+
+#### F2 : ce que le lot 1 a déjà fait
+
+L'issue #15 a été écrite avant le lot 1. L'extracteur Navigator livré en F5 du lot 1
+(PR #25) lit déjà `TrainLines` (nom, couleur convertie en `#RRGGBB`) et établit les
+lignes historiques par le journal des départs. La question de l'issue sur la colonne de
+couleur est close : `extrait_line.raw_color` a été ajoutée au schéma.
+
+**Ce qui reste à F2** :
+
+- la catégorie d'une ligne, rattachée par le `TrainCategory` de `travel_section` (D-28
+  du lot 1 l'avait renvoyée ici faute de lien) ;
+- la fusion des deux sources : une ligne lue par Navigator et retrouvée dans un horaire
+  reste `navigator` (ordre de priorité de E-04), et la desserte lue en F1 s'y rattache ;
+- le statut confronté aux horaires, qui sont la source de vérité (D-05), et non au
+  seul journal.
+
+F2 est donc courte. Elle pourrait être fondue dans F1 : à décider au démarrage de F1.
+
+#### F7 : point d'entrée
+
+Ajoutée par E-13. Elle couvre :
+
+- lancer un import d'une sauvegarde depuis l'interface, et afficher son rapport de
+  changements ;
+- lancer un export YAML des données saisies, et un réimport ;
+- trancher un conflit `pending` (garder, rattacher ailleurs, supprimer), dont l'écran
+  était exclu du lot 1 au profit du lot 2 sans que le plan ne le cite ;
+- un écran d'accueil qui affiche ce que la base contient, et remplace l'export JSON de
+  vérification (E-15).
 
 ### 1.4 Reports du lot 1 repris ici
 
 | Report | Origine | Pris en charge par |
 | --- | --- | --- |
-| Point d'entrée d'import et d'export | P-05 | F1 |
-| Recettes R-12 bis, R-12 quater, R-12 quinquies, R-28 à rejouer à la main | P-05 | F1 |
-| Export JSON du modèle, livrable du plan non tenu | P-06, M-08 | F1 — **sa raison d'être est à rediscuter**, voir E-15 |
-| Déduction des lignes depuis les horaires (R-09, R-10), lecture du point de passage (R-11) | lot 0 §4.2 | F2 |
-| Catégorie de ligne (`Line.Category`), non lue en F5 faute de lien | D-28 | F2 : `travel_section` porte `TrainCategory` |
-| Résolution d'une destination en gare ou en groupe (L-07) | exploration §9 | F3 |
-| Vitesse maximale des trains : `max_speed` jamais renseignée, 0 train sur 41 | D-21, M-11 du lot 3 | F4, **voir E-14** |
-| Capacité : `seats`, `storage_slots`, `role`, `composition_id` | §4.3 du lot 1 | F5, F6 |
-| Unité et plage des vitesses (M-03, L-06) | modèle de données | F4, au besoin |
+| Point d'entrée d'import et d'export | P-05 | F7 |
+| Recettes R-12 bis, R-12 quater, R-12 quinquies, R-28 à rejouer à la main | P-05 | F7 |
+| Export JSON du modèle, livrable du lot 1 non tenu | P-06, M-08 | F7, **voir E-15** |
+| Écran de résolution des conflits | §1.1 du lot 1 | F7, **voir E-13** |
+| Déduction des lignes (R-09, R-10), point de passage (R-11) | lot 0 §4.2 | F1 |
+| Catégorie de ligne | D-28 | F2 |
+| Résolution d'une destination en gare ou en groupe de gares | L-07 | F1 |
+| Vitesse maximale : `max_speed` jamais renseignée, 0 train sur 41 | D-21, M-11 du lot 3 | F5, **voir E-14** |
+| `seats`, `storage_slots`, `role`, `composition_id` | §4.3 du lot 1 | F3, F4 |
 
 ### 1.5 Choix techniques pressentis
 
 - **L'interface lit la base, jamais la sauvegarde.** `TestUIDoesNotReadSaves` l'impose
-  déjà : un import écrit dans le fichier projet, les vues le relisent. Le point
-  d'entrée de F1 est donc un appel à `sync` et `exchange`, pas une lecture directe.
-- **Une instruction d'horaire se lit sur son `Id`**, jamais sur ses conditions. Les
-  trois valeurs en jeu sont `create:destination`, `railways:waypoint_destination` et
-  `createrailwaysnavigator:travel_section`. Un `Id` inconnu est conservé et signalé,
-  pas ignoré.
-- **Une ligne déduite est identifiée par l'UUID que porte `travel_section`.** Sur une
-  map sans Navigator, l'identifiant d'une ligne déduite est à définir : voir P-08.
-- **Capacité, rôles et compositions se calculent dans `internal/analysis`**, sans entrée/
-  sortie, sur un modèle construit en mémoire. L'extracteur ne lit que ce que la
-  sauvegarde porte ; la déduction est une analyse. C'est la même frontière que pour les
-  règles du lot 3.
-- **Un rôle forcé n'est jamais écrasé par un import.** Il vit dans `saisi_carriage_role`,
-  rattaché à `(train_uuid, position)`.
-- **Le parcours de `Contraption/Blocks` est le seul coût** : 55 037 blocs sur Midway.
-  Il se mesure avant d'être décidé en F5, et le résultat va dans le document.
+  déjà : un import écrit dans le fichier projet, les vues le relisent.
+- **Une instruction d'horaire se lit sur son `Id`**, jamais sur ses conditions :
+  `create:destination`, `railways:waypoint_destination`,
+  `createrailwaysnavigator:travel_section`. Un `Id` inconnu est conservé et signalé.
+- **Rôles, compositions et trafic potentiel se calculent dans `internal/analysis`**, sans
+  entrée/sortie. L'extracteur lit ce que la sauvegarde porte, la déduction est une
+  analyse.
+- **Un rôle forcé n'est jamais écrasé par un import** : il vit dans
+  `saisi_carriage_role`, rattaché à `(train_uuid, position)`.
+- **Les places se lisent dans `Contraption/Seats`**, une longueur de liste. Le parcours
+  de `Blocks/BlockList` n'est nécessaire que pour le stockage et le détail sièges /
+  banquettes.
 
 ---
 
 ## 2. Décisions
 
-Aucune décision prise à ce stade. Les décisions du lot 0 qui engagent ce lot sont
-**D-04** (export YAML), **D-05** (les horaires Create sont la source de vérité des
-lignes) et l'écart **E-04** (origine d'une ligne, par ordre de priorité), puis, du
-lot 1, **D-26** (−1 de Navigator devient « non mesuré », jamais 0), **D-27** (clés de
-`Stops` triées numériquement) et **D-44** (la saisie est conservée jusqu'à
-l'arbitrage).
+Aucune décision prise à ce stade. Engagent ce lot : **D-04**, **D-05** et les écarts
+**E-04**, **E-05** du lot 0 ; **D-21**, **D-26**, **D-27**, **D-28** et **D-44** du lot 1.
 
 | # | Date | Décision | Justification |
 | --- | --- | --- | --- |
@@ -127,40 +154,68 @@ l'arbitrage).
 
 | # | Écart | Statut |
 | --- | --- | --- |
-| E-13 | **Le plan range la résolution des conflits de synchronisation hors du lot 1 sans la placer ailleurs.** Le lot 1 exclut « résolution des conflits dans l'interface (lot 2) ». Le PLAN, lui, ne cite pas ce travail au lot 2. Il est pourtant nécessaire : `sync_conflict` accumule des conflits `pending` qu'aucun écran ne permet de trancher (garder, rattacher ailleurs, supprimer). **Proposition** : l'ajouter à F1 comme écran minimal, ou le reporter à une neuvième fonctionnalité si F1 grossit trop. | ⏳ **À valider** |
-| E-14 | **La vitesse maximale d'un train n'existe pas dans la sauvegarde**, alors que le plan la liste parmi les données lues et en fait la base de l'estimation de repli (D-21). `Speed`, `TargetSpeed` et `Throttle` sont des instantanés. **Proposition** : ne pas inventer de valeur ; la vitesse est **saisie** par train ou par composition (nullable), l'estimation de repli s'affiche « non estimable » tant qu'elle manque, et la mesure de Navigator reste prioritaire. Alternative : une vitesse par défaut documentée, au risque de la faire passer pour une mesure. | ⏳ **À valider** |
-| E-15 | **L'export JSON du modèle, annoncé au livrable du lot 1, perd sa raison d'être** (P-06) : il devait vérifier l'extraction en l'absence d'interface. **Proposition** : ne pas l'écrire, et retirer la mention du livrable du plan, les vues de F2 et F7 remplissant ce rôle. Alternative : un export de diagnostic simple, derrière un drapeau de ligne de commande. | ⏳ **À valider** |
+| E-13 | **Une septième fonctionnalité, le point d'entrée (F7), absente du plan et des issues.** Le lot 1 a laissé l'import et l'export injouables hors des tests (P-05), et a exclu l'écran des conflits « au profit du lot 2 », que le plan ne cite pas. Sans F7, quatre recettes reportées restent injouables et F6 n'a rien à afficher. | ✅ **Validé** le 23/12/2026 |
+| E-14 | **La vitesse maximale d'un train n'existe pas dans la sauvegarde**, alors que le plan la liste parmi les données lues et en fait la base de l'estimation de repli (D-21 du lot 1). `Speed`, `TargetSpeed` et `Throttle` sont des instantanés. **Proposition** : ne pas inventer de valeur. La vitesse est **saisie** par train ou par composition, l'estimation s'affiche « non estimable » tant qu'elle manque, et la mesure de Navigator reste prioritaire. Alternative : une vitesse par défaut documentée, au risque qu'elle passe pour une mesure. | ⏳ **À valider** |
+| E-15 | **L'export JSON du modèle, annoncé au livrable du lot 1, perd sa raison d'être** (P-06) : il devait vérifier l'extraction en l'absence d'interface. **Proposition** : ne pas l'écrire et retirer la mention du plan, l'écran d'accueil de F7 et les vues de F6 remplissant ce rôle. Alternative : un export de diagnostic derrière un drapeau de ligne de commande. | ⏳ **À valider** |
 
 ---
 
 ## 4. Jeu de recette
 
-Les cas chiffrés s'exécutent d'abord sur l'extrait figé `testdata/` (`Elderland`), puis
-sur `Midway`. Les trois cas R-09 à R-11 sont les engagements du lot 0 pour ce lot ;
-R-12 bis, R-12 quater, R-12 quinquies et R-28 sont ceux que le lot 1 a reportés
-faute de point d'entrée.
+Les issues ont été rédigées le 15/12, avant le lot 1, et numérotent leurs cas de R-19 à
+R-42. Le lot 1 a depuis pris R-19 à R-28, et le lot 3 R-29 à R-32 : **les cas du lot 2
+sont renumérotés à partir de R-33**. Le numéro de l'issue est donné pour qu'on s'y
+retrouve.
 
-| # | Cas de test | Attendu | Fonctionnalité | État |
-| --- | --- | --- | --- | --- |
-| R-09 | Lignes actives relevées sur `Midway` | Compte et UUID conformes au relevé figé : 10 actives, 2 historiques | F2 | ⬜ |
-| R-10 | Déduction d'une ligne sur `Elderland`, sans Navigator | Origine « horaires Create », 2 arrêts et 1 point de passage | F2 | ⬜ |
-| R-11 | Lecture du point de passage d'`Elderland` | Entrée `railways:waypoint_destination` lue comme point de passage sur le couple (ligne, station), sans condition de délai | F2 | ⬜ |
-| R-12 bis | Réimport complet après saisie, **rejoué à la main** | Saisie intacte, nom de ligne toujours rattaché malgré un renommage, donnée orpheline convertie en conflit | F1 | ⬜ |
-| R-12 quater | Export YAML puis réimport du fichier inchangé, **rejoué à la main** | Aucun changement détecté, opération tracée | F1 | ⬜ |
-| R-12 quinquies | Réimport d'un YAML volontairement erroné, **rejoué à la main** | Rejet avec l'emplacement de l'erreur, rien d'appliqué | F1 | ⬜ |
-| R-28 | Aller-retour YAML sur `Midway`, après casse volontaire | Erreurs avec ligne et colonne ; fichier corrigé revenu à l'identique | F1 | ⬜ |
-| R-33 | Un train sans ligne est signalé « non rattaché », niveau info | Signalé en info, pas en erreur ; la draisine d'`Elderland` n'est pas bloquante | F2, F7 | ⬜ |
-| R-34 | Destination introuvable | L'arrêt est conservé avec sa destination brute et signalé ; rien n'est perdu | F3 | ⬜ |
-| R-35 | Un temps mesuré à −1 chez Navigator | Affiché « estimé » ou « non estimable », jamais 0 (D-26) | F4 | ⬜ |
-| R-36 | Capacité d'un train de `Midway` | Places = somme de `Contraption/Seats` ; sièges Create et banquettes Interiors comptés, blocs Copycats+ ignorés | F5 | ⬜ |
-| R-37 | Rôle d'un wagon forcé à la main, puis réimport | Le rôle forcé survit, le rôle déduit change si la map change | F5 | ⬜ |
-| R-38 | Trains de même structure | Regroupés en une composition ; un wagon modifié sépare le train du groupe | F6 | ⬜ |
-| R-39 | Trafic potentiel d'une ligne de `Midway` | Capacité par trajet × trajets par heure, valeur vérifiée à la main sur une ligne | F8 | ⬜ |
-| R-07 | Horodatage des fichiers des deux maps avant et après import complet | **Identique** | toutes | ⬜ |
+Les cas chiffrés s'exécutent d'abord sur l'extrait figé `testdata/`, qui fait foi
+plutôt que les relevés du lot 0, puis sur `Midway`.
+
+### 4.1 Recette du lot 2
+
+| # | Issue | Cas de test | Attendu | F | État |
+| --- | --- | --- | --- | --- | --- |
+| R-09 | R-09 | Lignes actives relevées sur `Midway` | 10 UUID conformes au relevé figé | F1 | ⬜ |
+| R-10 | R-10 | Déduction d'une ligne sur `Elderland`, sans Navigator | Origine « horaires Create », 2 arrêts et 1 point de passage | F1 | ⬜ |
+| R-11 | R-11 | Point de passage d'`Elderland` | `railways:waypoint_destination` lu comme point de passage sur le couple (ligne, station) | F1 | ⬜ |
+| R-33 | — | Trains non rattachés | 3 sur `Elderland`, 8 sur `Midway`, signalés au niveau info | F1 | ⬜ |
+| R-34 | R-19 | `TrainLines` sur `Midway` | 10 lignes nommées et colorées, UUID identiques à ceux de `travel_section` | F2 | ⬜ |
+| R-35 | R-20 | Conversion des couleurs | `-65536` donne `#FF0000` | F2 | 🟡 couvert par le lot 1 (PR #25), à confirmer |
+| R-36 | R-21 | `TrainLines` sur `Elderland` | 0 ligne sans erreur ; la ligne déduite garde l'origine « horaires Create » | F2 | ⬜ |
+| R-37 | R-22 | Statut des lignes de `Midway` | 10 actives, 2 historiques (`107d1a27`, `8c7e99e8`) | F2 | ⬜ |
+| R-38 | R-23 | Catégories | Les 2 catégories rattachées aux lignes par `travel_section` | F2 | ⬜ |
+| R-39 | R-24 | Places sur `Elderland` | 98 places, sièges Create seuls | F3 | ⬜ |
+| R-40 | R-25 | Places sur `Midway` | Total conforme au relevé figé, banquettes Interiors comprises, écart entre sources tranché (P-12) | F3 | ⬜ |
+| R-41 | R-26 | Rôles sur `Midway` | Chaque wagon a un rôle ; commandes sans place → locomotive, commandes et places → voiture pilote | F3 | ⬜ |
+| R-42 | R-27 | Rôle forcé puis réimport | Le rôle forcé survit | F3 | ⬜ |
+| R-43 | R-28 | Train sans place | Aucune capacité, aucun faux rôle « voyageurs » | F3 | ⬜ |
+| R-44 | R-29 | Compositions sur `Midway` | Nombre et plus gros groupe conformes au relevé figé (ordre de grandeur : 10 et 26) | F4 | ⬜ |
+| R-45 | R-30 | Compositions sur `Elderland` | 3 trains, 3 compositions, aucun faux regroupement | F4 | ⬜ |
+| R-12 ter | R-12 ter | Réimport avec réattribution de l'identifiant d'une composition | Nom et livrées retrouvés par signature | F4 | ⬜ — rattachement à trancher (P-11) |
+| R-46 | R-31 | Deux livrées sur une composition | Les deux coexistent | F4 | ⬜ |
+| R-47 | R-32 | Temps mesurés sur `Midway` | 30 trains, 376 arrêts | F5 | 🟡 couvert par le lot 1 (R-24 du lot 1) |
+| R-48 | R-33 | −1 sur `Elderland` | Reconnu « non mesuré », déclenche l'estimation, jamais une durée négative | F5 | ⬜ |
+| R-49 | R-34 | Jointure desserte / temps mesurés | Clés non contiguës rattachées par `schedule_index` | F5 | ⬜ |
+| R-50 | R-35 | Horaire d'une ligne et d'une gare | Les deux vues concordent | F5 | ⬜ |
+| R-51 | R-36 | Gare introuvable | Arrêt conservé avec sa destination brute, incohérence signalée | F5 | ⬜ |
+| R-52 | R-37 | Affichage des 10 lignes de `Midway` | Nom, couleur, origine, statut, desserte, trains | F6 | ⬜ |
+| R-53 | R-38 | Ligne déduite d'`Elderland` | Origine « horaires Create », nom à saisir | F6 | ⬜ |
+| R-54 | R-39 | Saisie d'un nom et d'une couleur, puis réimport | La saisie survit, rattachée à l'UUID | F6 | ⬜ |
+| R-55 | R-40 | Trafic potentiel d'une ligne de `Midway` | Cohérent avec capacité et durée du tour, mesuré ou estimé indiqué | F6 | ⬜ |
+| R-56 | R-41 | Les 8 trains non rattachés de `Midway` | Listés au niveau info, non masqués | F6 | ⬜ |
+| R-57 | R-42 | Horaire par gare | Tous les passages d'une gare multi-lignes | F6 | ⬜ |
+| R-12 bis | — | Réimport après saisie, **rejoué à la main** | Saisie intacte, donnée orpheline convertie en conflit | F7 | ⬜ |
+| R-12 quater | — | Export YAML puis réimport inchangé, **à la main** | Aucun changement, opération tracée | F7 | ⬜ |
+| R-12 quinquies | — | Réimport d'un YAML erroné, **à la main** | Rejet avec l'emplacement de l'erreur | F7 | ⬜ |
+| R-28 | — | Aller-retour YAML sur `Midway` après casse volontaire | Ligne et colonne des erreurs ; fichier corrigé revenu à l'identique | F7 | ⬜ |
+| R-58 | — | Trancher un conflit `pending` depuis l'interface | Le choix est enregistré, le conflit n'est pas réinscrit à l'import suivant (D-46) | F7 | ⬜ |
+| R-07 | — | Horodatage des fichiers des deux maps avant et après import complet | **Identique** | toutes | ⬜ |
 
 R-07, recette de la règle de lecture seule, se rejoue à chaque fin de lot.
-Le parcours de `Contraption/Blocks` en F5 est la première lecture lourde du lot : R-07
-y est à surveiller en particulier.
+
+### 4.2 Recette de non-régression
+
+Restent exécutés en CI à chaque PR : R-01, R-02, R-07 bis, R-07 ter, R-13, R-14, R-15
+du lot 0, et les tests des paquets du lot 1.
 
 ---
 
@@ -168,7 +223,10 @@ y est à surveiller en particulier.
 
 | | Point | À trancher |
 | --- | --- | --- |
-| P-08 | **Identifiant d'une ligne déduite des horaires.** `travel_section` porte l'UUID d'une ligne **Navigator**. Sur une map sans Navigator, comme `Elderland`, aucune instruction ne porte d'UUID : l'identifiant d'une ligne déduite est à fabriquer, et il doit être **stable d'un import à l'autre** pour que la saisie reste rattachée (D-44). Candidats : empreinte de la suite des destinations ; UUID du train porteur de l'horaire. L'un casse au moindre ajout d'arrêt, l'autre à la suppression du train. | À trancher en F2, avant d'écrire le code. |
-| P-09 | **Deux trains sur un même horaire.** Midway porte 38 trains pour 10 lignes. Les trains d'une ligne ont-ils tous le même horaire, ou chaque train a-t-il le sien ? La réponse décide si la ligne est portée par la **suite d'arrêts** ou par le **train**, et donc la forme de `extrait_line_stop`. Non relevé. | À mesurer au démarrage de F2. |
-| P-10 | **Coût du parcours de `Contraption/Blocks`.** 55 037 blocs sur Midway, jamais décodés. Le décodage pèse déjà 190 fois la taille du fichier sur le reste (D-38). | À mesurer au démarrage de F5, avant de fixer l'approche. |
-| P-11 | **Compositions et réimport.** Les identifiants de `extrait_composition` sont réattribués à chaque import : c'est la `signature` qui rattache le nom et les livrées saisis (R-12 ter, renvoyé au lot 3 par le lot 1). Le lot 3 le suppose livré par le lot 2 : à confirmer ici. | À trancher en F6. |
+| P-08 | **Identifiant d'une ligne déduite sur une map sans Navigator.** `travel_section` porte l'UUID d'une ligne Navigator. Sur `Elderland`, aucune instruction ne porte d'UUID : il faut en fabriquer un, **stable d'un import à l'autre** pour que la saisie reste rattachée. Candidats : empreinte de la suite des destinations (casse au moindre ajout d'arrêt) ; UUID du train porteur de l'horaire (casse à la suppression du train). | Au démarrage de F1. |
+| P-09 | **Plusieurs trains sur une ligne.** 30 horaires pour 10 lignes sur `Midway` : les trains d'une ligne ont-ils le même horaire ? La réponse décide d'où vient la desserte d'une ligne quand ses trains divergent. | À mesurer au démarrage de F1. |
+| P-10 | **Fusion de F2 dans F1.** Ce qui reste de F2 (catégorie, fusion des sources) tient en peu de code. | Au démarrage de F1. |
+| P-11 | **R-12 ter : lot 2 ou lot 3 ?** Le lot 0 l'assigne au lot 3, mais il porte sur la signature des compositions produite en F4. Question n° 2 de l'issue #13. | Au démarrage de F4. |
+| P-12 | **Source des places sur `Midway`** : la liste `Seats` (3 217) ou les blocs-sièges (3 319), 102 d'écart. Position par défaut de l'issue #16 : `Seats` fait foi. Faut-il signaler l'écart ? Question n° 1 de l'issue #13. | Au démarrage de F3. |
+| P-13 | **Champ des commandes de conduite.** Le lot 1 lit `has_controls` sur `Carriages[].FrontConductor` / `BackConductor` (35 wagons à 1 sur `Midway`, D-21). L'issue #16 relève `Entity/Contraption/FrontControls` / `BackControls` sur **40 et 38 wagons**, et 78 blocs `create:controls` dans les palettes. Les deux champs ne disent donc pas la même chose : un conducteur présent n'est pas un poste de conduite. Le rôle « locomotive » ou « voiture pilote » se lit sur les commandes. | À mesurer au démarrage de F3. |
+| P-14 | **Fourgon à bagages et fret sans cas réel** : un coffre et un tonneau sur 207 wagons. Recette sur un cas construit ou après enrichissement de la map de test. Question n° 3 de l'issue #13. | Au démarrage de F3. |
