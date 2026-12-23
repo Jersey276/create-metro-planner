@@ -387,3 +387,60 @@ func TestLineStopsAreWritten(t *testing.T) {
 		t.Errorf("%d arrêts écrits, attendu 2", got)
 	}
 }
+
+// Le nom saisi reste rattaché quand la ligne est renommée dans la map : le
+// rattachement passe par l'UUID et non par le nom, et vue_line fait primer la
+// saisie. C'est ce qui permet de renommer une ligne en jeu sans perdre son nom
+// d'affichage.
+func TestAnEnteredNameSurvivesARenameInTheSave(t *testing.T) {
+	db := newProject(t)
+	dir := saveDir(t, "midway")
+	if _, err := sync.Import(db, dir, "test"); err != nil {
+		t.Fatalf("import initial : %v", err)
+	}
+	var uuid, raw string
+	if err := db.SQL().QueryRow(
+		`SELECT uuid, raw_name FROM extrait_line WHERE raw_name IS NOT NULL ORDER BY uuid LIMIT 1`,
+	).Scan(&uuid, &raw); err != nil {
+		t.Fatalf("lecture d'une ligne : %v", err)
+	}
+	if _, err := db.SQL().Exec(
+		`INSERT INTO saisi_line (line_uuid, display_name) VALUES (?, 'Mon nom')`, uuid,
+	); err != nil {
+		t.Fatalf("saisie : %v", err)
+	}
+	// La map est en lecture seule : on simule le renommage côté jeu en altérant
+	// le nom relevé, que le réimport corrigera.
+	if _, err := db.SQL().Exec(
+		`UPDATE extrait_line SET raw_name = 'Ancien nom' WHERE uuid = ?`, uuid); err != nil {
+		t.Fatalf("renommage : %v", err)
+	}
+
+	res, err := sync.Import(db, dir, "test")
+	if err != nil {
+		t.Fatalf("réimport : %v", err)
+	}
+
+	var shown string
+	if err := db.SQL().QueryRow(
+		`SELECT name FROM vue_line WHERE uuid = ?`, uuid).Scan(&shown); err != nil {
+		t.Fatalf("lecture de vue_line : %v", err)
+	}
+	if shown != "Mon nom" {
+		t.Errorf("vue_line.name = %q, attendu \"Mon nom\" — la saisie ne prime plus", shown)
+	}
+	// La ligne n'est ni ajoutée ni retirée : elle est modifiée, et c'est ce qui
+	// garde le rattachement.
+	var change string
+	if err := db.SQL().QueryRow(
+		`SELECT change_type FROM sync_change WHERE import_id = ? AND entity_uuid = ?`,
+		res.ImportID, uuid).Scan(&change); err != nil {
+		t.Fatalf("lecture du changement : %v", err)
+	}
+	if change != "modified" {
+		t.Errorf("change_type = %q, attendu \"modified\"", change)
+	}
+	if got := rowCount(t, db, "sync_conflict"); got != 0 {
+		t.Errorf("%d conflits sur une ligne simplement renommée", got)
+	}
+}

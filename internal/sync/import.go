@@ -44,7 +44,25 @@ func Import(db *store.DB, savePath, toolVersion string) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Le relevé précède le vidage : la reconstruction écrase, elle ne compare pas.
+	before, err := takeSnapshot(tx)
+	if err != nil {
+		return nil, err
+	}
 	if err := rebuildExtracted(tx, w); err != nil {
+		return nil, err
+	}
+
+	after := fieldsOf(w)
+	changes := diff(before, after)
+	if err := writeChanges(tx, id, changes); err != nil {
+		return nil, err
+	}
+	conflicts, err := findConflicts(tx, after)
+	if err != nil {
+		return nil, err
+	}
+	if err := writeConflicts(tx, id, conflicts); err != nil {
 		return nil, err
 	}
 	if err := writeMeta(tx, savePath, toolVersion, w); err != nil {
