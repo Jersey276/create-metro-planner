@@ -12,11 +12,6 @@ import (
 // L'appelant fournit la transaction : la reconstruction n'est qu'une étape d'un
 // import, qui doit réussir ou échouer d'un bloc avec le rapport qui l'accompagne.
 func rebuildExtracted(tx *sql.Tx, w *model.World) error {
-	if w.WasSkipped(model.ModNavigator) {
-		if err := carryLines(tx, w); err != nil {
-			return err
-		}
-	}
 	keep := preserved(w)
 	if err := stashCascaded(tx, keep); err != nil {
 		return err
@@ -303,7 +298,7 @@ func fillTrains(tx *sql.Tx, w *model.World) error {
 		len(w.Trains), func(i int) []any {
 			t := w.Trains[i]
 			return []any{
-				t.UUID, nullString(t.Name), nullString(t.GraphUUID), nullString(t.LineUUID),
+				t.UUID, nullString(t.Name), nullString(t.GraphUUID), soleLine(t.LineUUIDs),
 				len(t.Carriages), nullFloat(t.Length), nullFloat(t.CarriageSpacing),
 				nullFloat(t.MaxSpeed),
 				t.Backwards, t.DoubleEnded, t.IsHandcar, t.AutoDriven, t.Electric,
@@ -422,49 +417,13 @@ func fillTrainLines(tx *sql.Tx, w *model.World) error {
 		len(rows), func(i int) []any { return []any{rows[i].train, rows[i].line} })
 }
 
-// carryLines keeps what only Navigator knows about the lines, when it did not run.
+// soleLine is the train's line when it serves exactly one, NULL otherwise.
 //
-// Les lignes et leur desserte se relisent dans les horaires, mais leur nom, leur
-// couleur, leur catégorie et les lignes historiques ne viennent que des fichiers
-// de Navigator. Sans ce report, un fichier Navigator déplacé effacerait les noms
-// et ferait disparaître les lignes historiques, qui existent toujours en jeu.
-func carryLines(tx *sql.Tx, w *model.World) error {
-	rows, err := tx.Query(
-		`SELECT uuid, status, raw_name, raw_color, category FROM extrait_line
-		 WHERE origin = 'navigator'`)
-	if err != nil {
-		return fmt.Errorf("report des lignes Navigator : %w", err)
+// extrait_train.line_uuid ne peut porter qu'une ligne ; un train qui en dessert
+// plusieurs n'est rattaché que par extrait_train_line.
+func soleLine(lines []string) any {
+	if len(lines) != 1 {
+		return nil
 	}
-	defer func() { _ = rows.Close() }()
-
-	known := make(map[string]int, len(w.Lines))
-	for i, l := range w.Lines {
-		known[l.UUID] = i
-	}
-	for rows.Next() {
-		var uuid, status string
-		var name, color, category sql.NullString
-		if err := rows.Scan(&uuid, &status, &name, &color, &category); err != nil {
-			return fmt.Errorf("report des lignes Navigator : %w", err)
-		}
-		i, ok := known[uuid]
-		if !ok {
-			w.Lines = append(w.Lines, model.Line{
-				UUID: uuid, Origin: model.OriginNavigator, Status: model.LineStatus(status),
-				RawName: name.String, RawColor: color.String, Category: category.String,
-			})
-			continue
-		}
-		l := &w.Lines[i]
-		if l.RawName == "" {
-			l.RawName = name.String
-		}
-		if l.RawColor == "" {
-			l.RawColor = color.String
-		}
-		if l.Category == "" {
-			l.Category = category.String
-		}
-	}
-	return rows.Err()
+	return lines[0]
 }

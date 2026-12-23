@@ -4,9 +4,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"time"
 
+	"github.com/Jersey276/create-metro-planner/internal/analysis"
 	"github.com/Jersey276/create-metro-planner/internal/model"
 	"github.com/Jersey276/create-metro-planner/internal/store"
 )
@@ -48,6 +51,12 @@ func Import(db *store.DB, savePath, toolVersion string) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	if w.WasSkipped(model.ModNavigator) {
+		if err := loadPreviousLines(tx, w); err != nil {
+			return nil, err
+		}
+	}
+	analysis.DeriveLines(w)
 	if err := rebuildExtracted(tx, w); err != nil {
 		return nil, err
 	}
@@ -173,4 +182,28 @@ func LastImport(db *store.DB) (at string, toolVersion string, err error) {
 		return "", "", fmt.Errorf("lecture des métadonnées : %w", err)
 	}
 	return last.String, toolVersion, nil
+}
+
+// loadPreviousLines puts back into w the lines Navigator gave at the last import.
+//
+// La desserte se relit dans les horaires, mais le nom, la couleur, la catégorie
+// et les lignes historiques ne viennent que des fichiers de Navigator : quand
+// ils manquent, la déduction repart de ce que la base en sait, comme si
+// Navigator l'avait relu.
+func loadPreviousLines(tx *sql.Tx, w *model.World) error {
+	prev, err := readFields(tx,
+		`SELECT uuid, status, raw_name, raw_color, category FROM extrait_line
+		 WHERE origin = 'navigator'`,
+		"status", "raw_name", "raw_color", "category")
+	if err != nil {
+		return err
+	}
+	for _, uuid := range slices.Sorted(maps.Keys(prev)) {
+		f := prev[uuid]
+		w.Lines = append(w.Lines, model.Line{
+			UUID: uuid, Origin: model.OriginNavigator, Status: model.LineStatus(f["status"]),
+			RawName: f["raw_name"], RawColor: f["raw_color"], Category: f["category"],
+		})
+	}
+	return nil
 }

@@ -15,8 +15,6 @@ import (
 // TrainLines porte les lignes en service, tandis que DepartureLog cite par gare
 // des UUID que TrainLines ne déclare plus — des lignes supprimées en jeu. Les
 // effacer rendrait orphelines les données saisies qui les référencent.
-//
-// Stops et Category restent vides : les deux se lisent dans les horaires Create.
 func parseLines(settings, trainData nbt.Compound) ([]model.Line, error) {
 	declared, err := nbt.GetCompound(settings, keyTrainLines)
 	if err != nil {
@@ -116,9 +114,6 @@ func hexColor(c int64) string {
 }
 
 // parseCategories reads TrainCategories, whose names the lines refer to.
-//
-// Rien ici ne relie une catégorie à une ligne : ce lien est porté par les
-// instructions travel_section des horaires Create, et c'est là qu'il se fait.
 func parseCategories(settings nbt.Compound) ([]model.LineCategory, error) {
 	declared, err := nbt.GetCompound(settings, keyCategories)
 	if err != nil {

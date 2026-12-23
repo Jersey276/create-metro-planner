@@ -181,13 +181,17 @@ func GetBoolOr(c Compound, def bool, path ...string) bool {
 	return def
 }
 
-// GetUUIDOr returns the identifier at path, or def if absent or malformed.
+// GetUUIDOr returns the identifier at path, or def if absent, malformed or nil.
 //
 // Un identifiant facultatif est le cas normal dans ces sauvegardes : certains
 // trains ne déclarent aucun graphe, et les rattachements de ligne et de groupe
-// de gares sont nullables pour la même raison.
+// de gares sont nullables pour la même raison. L'UUID tout à zéro est la façon
+// conventionnelle d'écrire « aucun » : le prendre au mot rattacherait l'objet à
+// un identifiant que rien ne porte.
+const nilUUID = "00000000-0000-0000-0000-000000000000"
+
 func GetUUIDOr(c Compound, def string, path ...string) string {
-	if v, err := GetUUID(c, path...); err == nil {
+	if v, err := GetUUID(c, path...); err == nil && v != nilUUID {
 		return v
 	}
 	return def

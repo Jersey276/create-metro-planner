@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/Jersey276/create-metro-planner/internal/analysis"
 	"github.com/Jersey276/create-metro-planner/internal/model"
 	"github.com/Jersey276/create-metro-planner/internal/reader"
 	"github.com/Jersey276/create-metro-planner/internal/reader/mods"
@@ -87,6 +86,5 @@ func ExtractSave(savePath string) (*model.World, error) {
 			return nil, err
 		}
 	}
-	analysis.DeriveLines(&w)
 	return &w, nil
 }

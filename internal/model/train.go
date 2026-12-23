@@ -29,9 +29,7 @@ type Train struct {
 	UUID      string
 	Name      string
 	GraphUUID string
-	// Un horaire peut desservir plusieurs lignes, une par section : LineUUIDs
-	// les porte toutes, LineUUID n'est renseigné que s'il n'y en a qu'une.
-	LineUUID        string
+	// Une par section de l'horaire, qui peut en desservir plusieurs.
 	LineUUIDs       []string
 	Schedule        *Schedule // nil pour un train sans horaire
 	Length          float64

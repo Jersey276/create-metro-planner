@@ -70,9 +70,9 @@ func TestImportFillsEveryTable(t *testing.T) {
 	}
 }
 
-// Deux tables restent vides, chacune pour une raison tranchée : pas de points
-// nommés dans les deux maps (écart E-09), pas de compositions avant F4 du lot 2. Le test les nomme pour qu'un futur remplissage
-// soit un choix et non un effet de bord.
+// Deux tables restent vides : aucun point nommé dans les deux maps, et pas encore
+// de compositions. Le test les nomme pour qu'un futur remplissage soit un choix
+// et non un effet de bord.
 func TestTablesDeferredToLaterBatchesStayEmpty(t *testing.T) {
 	db := newProject(t)
 	if _, err := sync.Import(db, saveDir(t, "midway"), "test"); err != nil {

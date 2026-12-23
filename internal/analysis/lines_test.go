@@ -112,8 +112,7 @@ func TestIncludePreviousAddsTheDepartureOnlyAcrossLines(t *testing.T) {
 	}
 }
 
-// Un horaire à deux lignes rattache son train aux deux ; LineUUID reste vide,
-// une seule valeur ne pouvant pas les porter.
+// Un horaire à deux lignes rattache son train aux deux.
 func TestATrainServingTwoLinesIsAttachedToBoth(t *testing.T) {
 	w := &model.World{Trains: []model.Train{
 		{UUID: "t1", Schedule: cyclic(travel(0, "F1", false), stop(1, "A"), travel(2, "F2", false), stop(3, "B"))},
@@ -124,11 +123,8 @@ func TestATrainServingTwoLinesIsAttachedToBoth(t *testing.T) {
 	if got := w.Trains[0].LineUUIDs; !slices.Equal(got, []string{"F1", "F2"}) {
 		t.Errorf("LineUUIDs = %v, attendu [F1 F2]", got)
 	}
-	if w.Trains[0].LineUUID != "" {
-		t.Errorf("LineUUID = %q pour un train à deux lignes, attendu vide", w.Trains[0].LineUUID)
-	}
-	if w.Trains[1].LineUUID != "L" {
-		t.Errorf("LineUUID = %q, attendu L", w.Trains[1].LineUUID)
+	if got := w.Trains[1].LineUUIDs; !slices.Equal(got, []string{"L"}) {
+		t.Errorf("LineUUIDs = %v, attendu [L]", got)
 	}
 }
 
@@ -211,13 +207,13 @@ func TestAScheduleWithoutSectionIsFingerprinted(t *testing.T) {
 	if len(w.Lines) != 2 {
 		t.Fatalf("%d lignes, attendu 2", len(w.Lines))
 	}
-	if w.Trains[0].LineUUID != w.Trains[1].LineUUID {
+	if !slices.Equal(w.Trains[0].LineUUIDs, w.Trains[1].LineUUIDs) {
 		t.Error("deux trains au même horaire donnent deux lignes")
 	}
-	if w.Trains[0].LineUUID == w.Trains[2].LineUUID {
+	if slices.Equal(w.Trains[0].LineUUIDs, w.Trains[2].LineUUIDs) {
 		t.Error("un arrêt de plus ne change pas l'identifiant de la ligne")
 	}
-	l := lineByUUID(t, w, w.Trains[0].LineUUID)
+	l := lineByUUID(t, w, w.Trains[0].LineUUIDs[0])
 	if l.Origin != model.OriginSchedule || l.Status != model.StatusActive {
 		t.Errorf("origine %s, statut %s : attendu schedule et active", l.Origin, l.Status)
 	}
@@ -305,8 +301,8 @@ func TestASectionWithoutLineAttachesNothing(t *testing.T) {
 	if got := destinations(lineByUUID(t, w, "L")); !slices.Equal(got, []string{"A"}) {
 		t.Errorf("desserte de L = %v, attendu [A]", got)
 	}
-	if w.Trains[0].LineUUID != "L" {
-		t.Errorf("LineUUID = %q, attendu L", w.Trains[0].LineUUID)
+	if got := w.Trains[0].LineUUIDs; !slices.Equal(got, []string{"L"}) {
+		t.Errorf("LineUUIDs = %v, attendu [L]", got)
 	}
 }
 

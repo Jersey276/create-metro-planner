@@ -46,8 +46,7 @@ func TestExtractSaveVolumes(t *testing.T) {
 	}{
 		{"elderland", counts{
 			dimensions: 1, graphs: 2, stations: 9, groups: 0, edges: 531,
-			// Une ligne, déduite de l'horaire : Navigator n'en déclare aucune.
-			signals: 18, blocks: 61, lines: 1, trains: 3,
+			signals: 18, blocks: 61, lines: 0, trains: 3,
 			// Navigator vaut « déclaré » sur cette map : zéro ligne, et pourtant
 			// des mesures. C'est le cas que l'état du mod ne sait pas décrire.
 			measured: 3, services: 1,

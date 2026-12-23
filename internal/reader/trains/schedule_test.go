@@ -115,22 +115,25 @@ func delayEntry(delay nbt.Compound) nbt.Compound {
 // sans temps d'arrêt, et l'anomalie la nomme. La convertir au hasard fausserait
 // le temps d'arrêt ; échouer ferait perdre toute la sauvegarde.
 func TestAnUnreadableDelayIsKeptAsAnAnomaly(t *testing.T) {
-	cases := map[string]nbt.Compound{
-		"unité inconnue": delayEntry(nbt.Compound{
+	cases := map[string]struct {
+		raw     nbt.Compound
+		mention string // ce que l'anomalie doit nommer
+	}{
+		"unité inconnue": {delayEntry(nbt.Compound{
 			"Id": "create:delay", "Data": nbt.Compound{"Value": int32(5), "TimeUnit": int32(9)},
-		}),
-		"unité absente": delayEntry(nbt.Compound{
+		}), "9"},
+		"unité absente": {delayEntry(nbt.Compound{
 			"Id": "create:delay", "Data": nbt.Compound{"Value": int32(5)},
-		}),
-		"groupe mal formé": {
+		}), "-1"},
+		"groupe mal formé": {nbt.Compound{
 			"Instruction": nbt.Compound{"Id": "create:destination", "Data": nbt.Compound{"Text": "A"}},
 			"Conditions":  []any{"pas une liste"},
-		},
+		}, "groupe"},
 	}
-	for name, raw := range cases {
+	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			sch, err := parseSchedule(nbt.Compound{"Runtime": nbt.Compound{
-				"Schedule": nbt.Compound{"Entries": []any{raw}},
+				"Schedule": nbt.Compound{"Entries": []any{c.raw}},
 			}})
 			if err != nil {
 				t.Fatalf("lecture : %v, attendu aucune erreur", err)
@@ -139,13 +142,10 @@ func TestAnUnreadableDelayIsKeptAsAnAnomaly(t *testing.T) {
 			if e.DwellTicks != nil || e.Anomaly == "" || e.Destination != "A" {
 				t.Errorf("entrée = %+v, attendu gardée, sans délai, avec une anomalie", e)
 			}
+			if !strings.Contains(e.Anomaly, c.mention) {
+				t.Errorf("anomalie %q : attendu qu'elle nomme %q", e.Anomaly, c.mention)
+			}
 		})
-	}
-	unit := parseEntry(delayEntry(nbt.Compound{
-		"Id": "create:delay", "Data": nbt.Compound{"Value": int32(5), "TimeUnit": int32(9)},
-	}), 0)
-	if !strings.Contains(unit.Anomaly, "9") {
-		t.Errorf("anomalie %q : attendu qu'elle nomme l'unité 9", unit.Anomaly)
 	}
 }
 

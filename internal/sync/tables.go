@@ -45,7 +45,7 @@ var extractedTables = []string{
 // l'absence fait échouer l'import au lieu de le vider.
 //
 // extrait_line n'y figure pas : ses lignes viennent aussi des horaires Create,
-// toujours relus. Ce que Navigator seul y apporte est reporté par carryLines.
+// toujours relus. Ce que Navigator seul y apporte est rechargé par loadPreviousLines.
 var tableOwner = map[string]string{
 	"extrait_station_group":        model.ModNavigator,
 	"extrait_station_group_member": model.ModNavigator,

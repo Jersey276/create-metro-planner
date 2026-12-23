@@ -83,9 +83,6 @@ func (d *deriver) attach(t *model.Train) {
 		}
 	}
 	t.LineUUIDs = served
-	if len(served) == 1 {
-		t.LineUUID = served[0]
-	}
 
 	for _, uuid := range served {
 		if d.built[uuid] {

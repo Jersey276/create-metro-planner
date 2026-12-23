@@ -68,8 +68,8 @@ func parseEntry(e nbt.Compound, index int) model.ScheduleEntry {
 		entry.Destination = nbt.GetStringOr(e, "", "Instruction", "Data", "Text")
 		entry.DwellTicks, entry.Anomaly = dwellTicks(e)
 	case model.EntrySection:
-		entry.LineUUID = optionalUUID(e, "TrainLine")
-		entry.CategoryUUID = optionalUUID(e, "TrainCategory")
+		entry.LineUUID = nbt.GetUUIDOr(e, "", "Instruction", "Data", "TrainLine")
+		entry.CategoryUUID = nbt.GetUUIDOr(e, "", "Instruction", "Data", "TrainCategory")
 		entry.IncludePrevious = nbt.GetBoolOr(e, false, "Instruction", "Data", "IncludePreviousStation")
 	}
 	return entry
@@ -80,10 +80,6 @@ func parseEntry(e nbt.Compound, index int) model.ScheduleEntry {
 // Conditions est une liste de groupes : les groupes s'enchaînent en « ou », les
 // conditions d'un groupe en « et ». Les deux maps n'en portent qu'un par entrée ;
 // c'est le premier délai rencontré qui fait foi.
-//
-// Un délai illisible rend nil et une anomalie, jamais une erreur : il ne doit
-// pas faire perdre le reste de la sauvegarde, et le convertir au hasard
-// fausserait le temps d'arrêt sans le dire.
 func dwellTicks(e nbt.Compound) (*int64, string) {
 	groups, err := nbt.GetList(e, "Conditions")
 	if err != nil {
@@ -113,18 +109,3 @@ func dwellTicks(e nbt.Compound) (*int64, string) {
 	}
 	return nil, ""
 }
-
-// optionalUUID reads a section's line or category, "" when it designates none.
-//
-// Un UUID tout à zéro est la façon conventionnelle d'écrire « aucun » : le
-// prendre au mot créerait une ligne fantôme, à laquelle tous les trains de ces
-// sections seraient rattachés.
-func optionalUUID(e nbt.Compound, field string) string {
-	uuid := nbt.GetUUIDOr(e, "", "Instruction", "Data", field)
-	if uuid == nilUUID {
-		return ""
-	}
-	return uuid
-}
-
-const nilUUID = "00000000-0000-0000-0000-000000000000"
