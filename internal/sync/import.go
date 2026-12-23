@@ -1,0 +1,176 @@
+package sync
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"time"
+
+	"github.com/Jersey276/create-metro-planner/internal/model"
+	"github.com/Jersey276/create-metro-planner/internal/store"
+)
+
+// Result is what one import changed.
+type Result struct {
+	ImportID int64
+	World    *model.World
+}
+
+// Import reads a save and rebuilds the project file's extracted tables.
+//
+// Tout se joue dans une transaction : une sauvegarde à moitié lisible laisse le
+// fichier projet dans son état antérieur plutôt qu'amputé de la moitié de son
+// réseau. Les tables saisi_* ne sont jamais touchées.
+func Import(db *store.DB, savePath, toolVersion string) (*Result, error) {
+	// La lecture précède la transaction : elle est longue et ne concerne pas la
+	// base, la garder dedans tiendrait le verrou d'écriture pour rien.
+	w, err := ExtractSave(savePath)
+	if err != nil {
+		return nil, err
+	}
+
+	tx, err := db.SQL().Begin()
+	if err != nil {
+		return nil, fmt.Errorf("ouverture de la transaction : %w", err)
+	}
+	// Le Rollback explicite ne change rien au contenu de la base — aucun chemin
+	// d'erreur n'atteint le Commit — mais il rend la connexion au pool tout de
+	// suite, au lieu d'attendre que le ramasse-miettes s'en charge.
+	defer func() { _ = tx.Rollback() }()
+
+	id, err := recordImport(tx, toolVersion)
+	if err != nil {
+		return nil, err
+	}
+	// Le relevé précède le vidage : la reconstruction écrase, elle ne compare pas.
+	before, err := takeSnapshot(tx)
+	if err != nil {
+		return nil, err
+	}
+	if err := rebuildExtracted(tx, w); err != nil {
+		return nil, err
+	}
+
+	// Relu en base et non déduit de w : une table préservée — son extracteur
+	// n'ayant pas tourné — garde des lignes que w ne porte pas, et les déduire
+	// de w les dirait supprimées.
+	after, err := takeSnapshot(tx)
+	if err != nil {
+		return nil, err
+	}
+	changes := diff(before, after)
+	if err := writeChanges(tx, id, changes); err != nil {
+		return nil, err
+	}
+	conflicts, err := findConflicts(tx, before, after)
+	if err != nil {
+		return nil, err
+	}
+	if err := writeConflicts(tx, id, conflicts); err != nil {
+		return nil, err
+	}
+	if err := writeMeta(tx, savePath, toolVersion, w); err != nil {
+		return nil, err
+	}
+	if err := finishImport(tx, id); err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("validation de l'import : %w", err)
+	}
+	return &Result{ImportID: id, World: w}, nil
+}
+
+// now is the clock, swapped in tests so a timestamp can be asserted.
+var now = time.Now
+
+// stamp formats an instant the way the schema stores one.
+//
+// RFC 3339 et non le format de SQLite : les colonnes sont des TEXT, et cette
+// forme se trie dans l'ordre chronologique, ce qu'un format local ne garantit pas.
+func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+
+// recordImport opens the import's header row.
+//
+// Écrite avant la reconstruction parce que les changements et les conflits ont
+// besoin de son identifiant. Son statut « running » n'est jamais visible : la
+// transaction qui la porte n'est validée qu'une fois l'import conclu.
+func recordImport(tx *sql.Tx, toolVersion string) (int64, error) {
+	res, err := tx.Exec(
+		`INSERT INTO sync_import (started_at, tool_version, status) VALUES (?, ?, 'running')`,
+		stamp(now()), nullString(toolVersion))
+	if err != nil {
+		return 0, fmt.Errorf("ouverture de l'import : %w", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, fmt.Errorf("identifiant de l'import : %w", err)
+	}
+	return id, nil
+}
+
+// finishImport closes the import's header row.
+func finishImport(tx *sql.Tx, id int64) error {
+	_, err := tx.Exec(
+		`UPDATE sync_import SET finished_at = ?, status = 'ok' WHERE id = ?`,
+		stamp(now()), id)
+	if err != nil {
+		return fmt.Errorf("clôture de l'import : %w", err)
+	}
+	return nil
+}
+
+// writeMeta creates or refreshes the project file's single meta row.
+//
+// save_name vient du NOM du dossier : c'est ce que le joueur reconnaît, là où le
+// chemin complet change dès qu'il déplace ses sauvegardes. Le chemin est gardé
+// comme indication, pas comme identité.
+func writeMeta(tx *sql.Tx, savePath, toolVersion string, w *model.World) error {
+	mcVersion, dataVersion := saveVersions(w)
+	stampNow := stamp(now())
+	_, err := tx.Exec(
+		`INSERT INTO meta (id, schema_version, tool_version, save_name, save_path,
+		                   minecraft_version, data_version, created_at, last_import_at)
+		 VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
+		 ON CONFLICT (id) DO UPDATE SET
+		     schema_version    = excluded.schema_version,
+		     tool_version      = excluded.tool_version,
+		     save_name         = excluded.save_name,
+		     save_path         = excluded.save_path,
+		     minecraft_version = excluded.minecraft_version,
+		     data_version      = excluded.data_version,
+		     last_import_at    = excluded.last_import_at`,
+		store.SchemaVersion, toolVersion,
+		filepath.Base(filepath.Clean(savePath)), savePath,
+		mcVersion, dataVersion, stampNow, stampNow)
+	if err != nil {
+		return fmt.Errorf("écriture des métadonnées : %w", err)
+	}
+	return nil
+}
+
+// saveVersions reports the Minecraft and data versions, when known.
+//
+// Aucun extracteur ne les relève encore : les colonnes restent nulles plutôt que
+// de porter une valeur inventée, qu'une migration prendrait pour une mesure.
+func saveVersions(_ *model.World) (minecraft any, data any) {
+	return nil, nil
+}
+
+// ErrNoProject is returned when the project file has no meta row to read.
+var ErrNoProject = errors.New("fichier projet jamais importé")
+
+// LastImport reports when the project file was last filled, and by what version.
+func LastImport(db *store.DB) (at string, toolVersion string, err error) {
+	row := db.SQL().QueryRow(`SELECT last_import_at, tool_version FROM meta WHERE id = 1`)
+	var last sql.NullString
+	switch err := row.Scan(&last, &toolVersion); {
+	case errors.Is(err, sql.ErrNoRows):
+		return "", "", ErrNoProject
+	case err != nil:
+		return "", "", fmt.Errorf("lecture des métadonnées : %w", err)
+	}
+	return last.String, toolVersion, nil
+}

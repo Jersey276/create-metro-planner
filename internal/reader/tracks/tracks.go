@@ -2,7 +2,6 @@ package tracks
 
 import (
 	"fmt"
-	"path/filepath"
 
 	"github.com/Jersey276/create-metro-planner/internal/model"
 	"github.com/Jersey276/create-metro-planner/internal/nbt"
@@ -34,7 +33,7 @@ func (Extractor) RequiredMod() string { return "" }
 // Les tranches sont concaténées et non remplacées : plusieurs extracteurs
 // remplissent le même World.
 func (Extractor) Extract(s *reader.Save, dst *model.World) error {
-	root, err := nbt.ReadDatFile(filepath.Join(s.Path, "data", "create_tracks.dat"))
+	root, err := s.Tracks()
 	if err != nil {
 		return fmt.Errorf("tracks: %w", err)
 	}

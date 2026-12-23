@@ -18,12 +18,6 @@ package reader
 
 import "github.com/Jersey276/create-metro-planner/internal/model"
 
-// Save is a Minecraft save opened for reading.
-type Save struct {
-	// Path est le dossier de la sauvegarde. Il n'est jamais écrit.
-	Path string
-}
-
 // Extractor reads one aspect of a save into the model.
 //
 // Chaque extracteur déclare le mod dont il dépend, afin que l'orchestrateur ne
@@ -34,4 +28,15 @@ type Extractor interface {
 	RequiredMod() string
 	// Extract fills dst from the save. Il ne modifie jamais la sauvegarde.
 	Extract(s *Save, dst *model.World) error
+}
+
+// FileSet is an extractor that names the save files it cannot do without.
+//
+// L'état du mod ne suffit pas à décider si un extracteur a un objet : Navigator
+// est « déclaré » sur une map dont global_settings est vide, alors que son
+// train_data porte des mesures. C'est donc la présence des FICHIERS qui commande,
+// et eux seuls savent lesquels.
+type FileSet interface {
+	// DataFiles lists the names, inside data/, that Extract opens.
+	DataFiles() []string
 }

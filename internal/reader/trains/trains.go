@@ -2,7 +2,6 @@ package trains
 
 import (
 	"fmt"
-	"path/filepath"
 	"slices"
 
 	"github.com/Jersey276/create-metro-planner/internal/model"
@@ -39,7 +38,7 @@ func (Extractor) RequiredMod() string { return "" }
 
 // Extract fills dst with the trains. La sauvegarde n'est jamais écrite.
 func (Extractor) Extract(s *reader.Save, dst *model.World) error {
-	root, err := nbt.ReadDatFile(filepath.Join(s.Path, "data", "create_tracks.dat"))
+	root, err := s.Tracks()
 	if err != nil {
 		return fmt.Errorf("trains: %w", err)
 	}

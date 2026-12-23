@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Jersey276/create-metro-planner/internal/reader"
 )
 
 // Fabrication de sauvegardes NBT minimales. Les maps de testdata/ couvrent le
@@ -134,9 +136,9 @@ func tempSave(t *testing.T) string {
 
 // probed wraps a save directory the way Detect does, so a test can call a probe.
 //
-// Les sondes prennent le contexte de sauvegarde et non un chemin, pour partager
-// le décodage de create_tracks.dat. Les tests passent donc par la même porte que
-// Detect plutôt que par une variante à eux.
-func probed(dir string) *save {
-	return &save{path: dir}
+// Les sondes prennent un reader.Save et non un chemin, pour partager le décodage
+// de create_tracks.dat avec l'extraction. Les tests passent donc par la même
+// porte que Detect plutôt que par une variante à eux.
+func probed(dir string) *reader.Save {
+	return &reader.Save{Path: dir}
 }

@@ -847,3 +847,22 @@ ont aussi un capteur de courant ; les 2 qui n'ont qu'un moteur restent
 électriques, sans type de captage. Seul le patin apparaît (112 entrées de
 `CEEPantographs`), le pantographe n'étant posé sur aucune des deux maps — d'où
 une table de correspondance plutôt qu'un test sur une seule valeur.
+
+Coût du décodage de `create_tracks.dat`, mesuré le 23/12/2026 sur Midway : **352
+ms et 269 Mio** pour un fichier de 1 412 Kio, soit une arborescence NBT qui pèse
+190 fois le fichier. C'est ce qui a motivé le décodage unique partagé par
+`reader.Save` : trois extracteurs le lisaient, et l'import complet coûtait 739 ms
+et 551 Mio. Après partage, détection des mods comprise : **446 ms et 282 Mio**.
+Le gain n'est pas venu du premier correctif seul — `reader/mods` gardait un
+second cache, qui laissait la mémoire à 552 Mio alors que le temps s'était déjà
+amélioré.
+
+Volumes qui justifient les requêtes préparées de la reconstruction, relevés le
+23/12/2026 sur Midway : 6 173 tronçons, 3 334 cantons, 376 temps mesurés et 227
+signaux. Sur Elderland, la même reconstruction porte sur 531 tronçons et 61
+cantons, et l'import complet tient en 24 ms.
+
+Cas qui fonde le choix de régler l'orchestrateur sur les fichiers et non sur
+l'état du mod : sur Elderland, Navigator vaut « déclaré » parce que
+`global_settings` ne porte aucune ligne, alors que `train_data` contient **3
+arrêts mesurés et 1 service**. Se fier à l'état du mod les perdait.
