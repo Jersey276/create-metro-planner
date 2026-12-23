@@ -1,9 +1,9 @@
 package model
 
-// RailGraph is one independent track graph (21 on Midway).
+// RailGraph is one independent track graph.
 type RailGraph struct {
 	UUID  string
-	Color int // couleur du graphe, pas celle d'une ligne (lacune L-03)
+	Color int // couleur du graphe, pas celle d'une ligne
 }
 
 // PowerSystem is how a track section is electrified.
@@ -16,12 +16,9 @@ const (
 
 // TrackEdge is a track section between two nodes.
 type TrackEdge struct {
-	GraphUUID string
-	From, To  Position
-	// Material porte le type de voie, et donc l'écartement : celui-ci n'est pas
-	// un champ distinct (F1 §3). La correspondance matériau → écartement reste à
-	// tabuler (lacune L-05).
-	Material    string
+	GraphUUID   string
+	From, To    Position
+	Material    string // porte aussi l'écartement, qui n'est pas un champ distinct
 	Length      float64
 	SignalGroup string
 	Electrified bool
@@ -29,7 +26,10 @@ type TrackEdge struct {
 }
 
 // TrackPoint is any other infrastructure point of a graph: switches, buffers,
-// couplers, Navigator penalty anchors. Le type distingue (F1 §3.1).
+// couplers, Navigator penalty anchors.
+//
+// Aucun n'est extrait pour l'instant : les clés correspondantes sont vides, et
+// les nœuds du graphe n'ont ni identifiant ni type pour les remplacer.
 type TrackPoint struct {
 	UUID      string
 	Kind      string // railways:switch, railways:buffer, ...
@@ -38,9 +38,35 @@ type TrackPoint struct {
 }
 
 // Signal is a signal or semaphore.
+//
+// Un signal Create est bidirectionnel, et les deux sens peuvent porter un type
+// différent : n'en garder qu'un perdrait la moitié de la signalisation. Les
+// champs sans suffixe portent le sens 1, ceux en Reverse le sens 2, et chaque
+// sens est facultatif.
 type Signal struct {
+	UUID         string
+	GraphUUID    string
+	BlockPos     Position // sur la voie
+	TilePos      Position // du bloc posé à côté, qui désigne la région à ouvrir
+	Kind         string   // ENTRY_SIGNAL, CROSS_SIGNAL
+	Group        string
+	KindReverse  string
+	GroupReverse string
+}
+
+// Dimension is one entry of the save's dimension palette.
+//
+// Les positions référencent une dimension par son index, jamais par son nom.
+type Dimension struct {
+	Idx  int
+	Name string // minecraft:overworld, minecraft:the_nether, ...
+}
+
+// SignalBlock is a block section: the stretch of track a single train may hold.
+//
+// Un canton ne déclare pas son graphe : le rattachement passe par les groupes
+// de signal des tronçons.
+type SignalBlock struct {
 	UUID      string
 	GraphUUID string
-	BlockPos  Position
-	Kind      string
 }

@@ -21,7 +21,7 @@ Elle vit dans le panneau latéral, et sert en même temps de filtre pour la cart
 │   [+ Nouvelle ligne]            │
 ```
 
-- `■` couleur saisie · `□` aucune couleur · `◧` plusieurs lignes au même nom
+- `■` couleur connue, lue ou saisie · `□` aucune couleur · `◧` plusieurs lignes au même nom
 - `✓` origine Navigator · pas de marque : déduite d'un horaire
 - `hist.` ligne absente des horaires mais présente au journal (D-05)
 
@@ -35,8 +35,8 @@ corrige pas en silence ce que le joueur n'a pas encore refondu.
 │ ■ Ligne A                                                  [✕] │
 ├─────────────────────────────────────────────────────────────────┤
 │                                                                 │
-│  Nom affiché  [A..................]  ← saisi, absent de la map  │
-│  Couleur      [■ #E2231A]            ← saisie également         │
+│  Nom affiché  [Line A.............]  ← lu de Navigator          │
+│  Couleur      [■ #FF0000]            ← lue de Navigator         │
 │  Réseau       [Métro ▾]                                         │
 │                                                                 │
 │  Origine      Navigator          Statut   active                │
@@ -48,9 +48,11 @@ corrige pas en silence ce que le joueur n'a pas encore refondu.
 └─────────────────────────────────────────────────────────────────┘
 ```
 
-**Nom et couleur sont saisis**, et l'interface le dit explicitement : ils n'existent
-nulle part dans la sauvegarde (lacunes L-01 et L-03). Sans cette mention, le joueur
-croirait à une donnée lue et s'étonnerait de devoir la ressaisir sur une autre map.
+**Nom et couleur sont lus quand Navigator les porte, saisis sinon**, et l'interface dit
+de quelle origine ils viennent (lacunes L-01 et L-03, révisées le 15/12/2026). Pour une
+ligne déduite des horaires Create ou saisie à la main, les champs restent à remplir et
+la mention devient « saisi, absent de la map ». Sans cette distinction, le joueur ne
+saurait pas ce qu'il peut écraser.
 
 ## Horaire — volet détail
 

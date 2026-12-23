@@ -1,7 +1,7 @@
 # Modèle de données du fichier projet
 
 Livrable de la fonctionnalité **F4** du [lot 0](lots/lot-0.md) · 14/12/2026
-Schéma exécutable : [`schema/schema.sql`](schema/schema.sql)
+Schéma exécutable : [`internal/store/schema.sql`](../internal/store/schema.sql)
 
 Un fichier projet par map, au format SQLite, lu et écrit par `modernc.org/sqlite`
 (Go pur, règle « pas de cgo »). Le schéma a été **appliqué sur une vraie base** et ses
@@ -59,12 +59,12 @@ l'identifiant non. Vérifié en §7.
 
 | Table | Contenu | Source F1 |
 | --- | --- | --- |
-| `extrait_rail_graph` | Graphes indépendants (21 sur Midway) | `RailGraphs` |
+| `extrait_rail_graph` | Graphes indépendants (22 sur Midway) | `RailGraphs` |
 | `extrait_station` | **Quais**, avec nom, UUID et position du bloc | `RailGraphs[].Points["create:station"]` |
 | `extrait_station_group` | Gares regroupant plusieurs quais | `StationTags` (Navigator) |
-| `extrait_track_point` | Aiguillages, heurtoirs, attelages, ancres | `Points[...]`, une table, le type distingue |
-| `extrait_track_edge` | Tronçons, avec matériau et longueur | `Nodes[].To` |
-| `extrait_signal`, `extrait_signal_block` | Signaux (264) et cantons (3 334) | `SignalBlocks` |
+| `extrait_track_point` | Aiguillages, heurtoirs, attelages, ancres — **vide à l'issue du lot 1** (E-09) | `Points[...]`, une table, le type distingue |
+| `extrait_track_edge` | Tronçons, avec matériau et longueur (6 173 sur Midway) | `Nodes[].Connections[]`, dédoublonnés (D-15) |
+| `extrait_signal`, `extrait_signal_block` | Signaux (227 dans le graphe) et cantons (3 334) ; un signal porte **deux sens** (E-10) | `Points["create:signal"]`, `SignalBlocks` |
 
 Trois points qui viennent directement des relevés de F1 :
 
@@ -77,6 +77,38 @@ Trois points qui viennent directement des relevés de F1 :
    au lot 3 (lacune L-05).
 3. **`block_x/y/z` est le lien vers `region/`** : c'est `BlockEntityPos`, qui permet
    la lecture ciblée décidée en F2 — on sait où chercher avant d'ouvrir un `.mca`.
+   Sur `Elderland`, huit gares sur neuf l'ont à `[0 0 0]` : un repli sur la voie
+   prend alors le relais, mais seulement si celle-ci dit autre chose que
+   l'origine, `[0 0 0]` restant une position valide (D-16).
+
+> **227 ou 264 signaux ?** Les deux, et ils comptent des choses différentes :
+> **227** points `create:signal` dans le graphe de `create_tracks.dat`, contre
+> **264** blocs `create:track_signal` dans `region/`. Un signal du graphe porte
+> un ou deux blocs physiques, listés dans ses `Tiles1`/`Tiles2` — vérifié le
+> 16/12/2026 : les 227 signaux totalisent **exactement 264 blocs**, 190 signaux
+> à un bloc et 37 à deux. Les deux relevés du lot 0 concordent donc. C'est le
+> relevé du graphe qui alimente `extrait_signal` ; celui de `region/` concerne F6.
+>
+> Les deux positions d'un signal sont désormais relevées : `block_x/y/z` est le
+> point sur la voie, `tile_x/y/z` le bloc réellement posé, lu dans
+> `Tiles1`/`Tiles2`. Ils diffèrent de 4 à 12 blocs — un signal se pose à côté du
+> rail qu'il protège — et c'est `tile_*` qui dit quelle région ouvrir au lot 6.
+
+<!-- markdownlint-disable-next-line MD028 -->
+
+> **Unité des coordonnées : les positions du graphe sont en demi-blocs.**
+> Create stocke `Location/Pos` et `Edge/Pos` multipliés par deux
+> (`TrackNodeLocation.java` : `Math.round(x * 2)` sur X et Z, `floor(y) * 2` sur
+> Y ; `getLocation()` redivise). `BlockEntityPos` et les `Tiles[].Pos`, eux, sont
+> de vrais `BlockPos` Minecraft et ne se convertissent pas.
+>
+> Vérifié le 17/12/2026 : le rapport entre le `BlockEntityPos` d'une gare et la
+> position de son nœud vaut 2,00 sur les trois axes, et 5 938 des 6 135 nœuds de
+> Midway ont une coordonnée impaire. Sans la conversion, le réseau de Midway
+> mesurait **185 479 blocs au lieu de 92 740**, et les lots 5 et 6 auraient
+> calculé des temps de parcours deux fois trop longs. Les longueurs sont
+> calculées sur les demi-blocs puis divisées une fois, pour ne pas perdre le
+> demi-bloc : le plus court tronçon de Midway mesure 0,5 bloc.
 
 ### 2.2 Lignes
 
@@ -111,9 +143,12 @@ précautions tirées de l'exploration :
 - **`electric` et `pickup_type`** se déduisent du **contenu** des champs `CEE*`, jamais
   de leur présence : Electro Energetics les écrit dans les trains de Create même sur
   une map où il n'est pas utilisé (décision D-03).
-- **`seats` et `storage_slots`** ne sont pas des champs de la sauvegarde. Ils exigent de
-  parcourir `Entity/Contraption` bloc par bloc : c'est le travail le plus lourd du
-  lot 2, et le schéma se contente d'en accueillir le résultat.
+- **`seats`** se relève depuis la liste `Entity/Contraption/Seats`, que Create tient
+  déjà à jour : 3 217 places sur Midway, 98 sur Elderland. C'est une longueur de liste.
+  **`storage_slots`**, en revanche, demande de parcourir `Contraption/Blocks` pour
+  dénombrer les conteneurs. Le schéma se contente d'accueillir les deux résultats
+  (corrigé le 15/12/2026 : ce paragraphe annonçait un parcours bloc par bloc pour les
+  deux, « le travail le plus lourd du lot 2 », en ignorant la liste `Seats`).
 
 Le **rôle** d'un wagon est déduit dans `extrait_carriage.role` et corrigé dans
 `saisi_carriage_role`. La vue `vue_carriage` applique la priorité, pour qu'aucun

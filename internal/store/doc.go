@@ -1,15 +1,14 @@
 // Package store owns the SQLite project file: one per map.
 //
-// SQLite est utilisé en Go pur (modernc.org/sqlite) pour respecter l'interdiction
-// du cgo et garder la compilation croisée simple.
-//
 // # Invariant à préserver
 //
 // Aucune table saisi_* ne porte de clé étrangère vers une table extrait_*. Avec
-// ON DELETE CASCADE, un réimport détruirait les données saisies ; avec RESTRICT,
-// il ne pourrait plus régénérer les tables extraites. Le rattachement est donc
-// vérifié par requête, et une donnée orpheline devient un conflit plutôt que de
-// disparaître en silence.
+// ON DELETE CASCADE un réimport détruirait les données saisies ; avec RESTRICT il
+// ne pourrait plus régénérer les tables extraites. Le rattachement passe donc par
+// requête, et TestNoForeignKeyFromSaisiToExtrait l'impose.
 //
-// Voir docs/modele-donnees.md et docs/schema/schema.sql.
+// schema.sql vit dans ce paquet parce qu'une directive d'embarquement ne remonte
+// pas hors du dossier de son paquet.
+//
+// Voir docs/architecture.md §2.4 et docs/modele-donnees.md.
 package store

@@ -54,7 +54,7 @@ apparence trop tôt.
 [bouton]        un bouton
 [champ....]     une saisie
 ▾               une liste déroulante
-■ □             couleur de ligne : pleine = saisie, vide = absente
+■ □             couleur de ligne : pleine = connue, vide = absente
 ⚠               un signalement
 ▸ ▾             un panneau replié ou déplié
 ```

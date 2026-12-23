@@ -40,7 +40,7 @@ rester neutre vis-à-vis de l'interface.
 | F1 | Exploration des données des maps | — | [`docs/exploration-maps.md`](../exploration-maps.md) | **validé** (12/12, complété le 14/12) |
 | F2 | Architecture en modules | F1 | [`docs/architecture.md`](../architecture.md) | **validé** (14/12) |
 | F3 | Choix de la technologie d'interface | F1, F2 | [`docs/choix-interface.md`](../choix-interface.md) | **validé** (14/12) |
-| F4 | Modèle de données du fichier projet | F1, F2 | [`docs/modele-donnees.md`](../modele-donnees.md) + [`schema.sql`](../schema/schema.sql) | **validé** (14/12) |
+| F4 | Modèle de données du fichier projet | F1, F2 | [`docs/modele-donnees.md`](../modele-donnees.md) + [`schema.sql`](../../internal/store/schema.sql) | **validé** (14/12) |
 | F5 | Design de l'interface | F3, F4 | [`docs/maquettes/`](../maquettes/) | **validé** (14/12) |
 | F6 | Mise en place | — | squelette Go, `README`, CI, build, `testdata/` | **livrée** (14/12) |
 
@@ -62,7 +62,7 @@ sous quelle forme. C'est la fonctionnalité qui conditionne tout le reste du lot
 | Map | Rôle | `create_tracks.dat` | Lignes Navigator |
 | --- | --- | --- | --- |
 | `Elderland` | map de test | 37 Ko | 0 |
-| `Midway` | map principale | 1,47 Mo | 10 |
+| `Midway` | map principale | 1,45 Mo | 10 |
 
 > **Mise à jour du 14/12/2026** : `Elderland` a été enrichie d'un point de passage. Elle
 > compte désormais 2 graphes, 9 gares, 3 trains et 61 cantons. Les chiffres ci-dessus
@@ -75,15 +75,18 @@ sous quelle forme. C'est la fonctionnalité qui conditionne tout le reste du lot
    l'écart **E-04** (source de lignes à trois origines).
 2. Le rattachement train → ligne est dans les **horaires Create**, via l'instruction
    `createrailwaysnavigator:travel_section`, et non dans un fichier Navigator :
-   `TrainLines` est vide sur les deux maps.
+   `TrainLines` porte le nom et la couleur des 10 lignes de Midway, et rien sur
+   Elderland. La **desserte**, elle, n'y est pas : elle se lit dans les horaires
+   (corrigé le 15/12/2026).
 3. Les **horaires sont la source de vérité** pour la liste des lignes ; le journal
    des départs est un historique qui contient des lignes supprimées.
 4. Navigator fournit des **temps mesurés en jeu** (`Dwell`, `Leg`, `TotalDuration`),
    préférables aux estimations géométriques prévues aux lots 2 et 6.
 5. La **détection des mods exige présence + données utiles** : les deux maps
    déclarent les mêmes 28 mods pour des contenus très différents (décision D-03).
-6. Les **capacités** passagers et fret exigent de parcourir les contraptions de
-   chaque wagon, bloc par bloc : point le plus coûteux du lot 2.
+6. Les **places** sont pré-comptées par Create dans `Contraption/Seats` — 3 217 sur
+   Midway (corrigé le 15/12/2026). Seuls le stockage et le détail sièges / banquettes
+   demandent de parcourir les blocs.
 7. **Une ligne = un UUID, deux sens dans un horaire cyclique** est le modèle cible,
    confirmé par la refonte de la ligne D. Pas de rapprochement de sens à implémenter.
 
@@ -221,7 +224,7 @@ réduit au seul module, zéro paquet cgo lié, et exécution contrôlée (page, 
 ### F4 — Modèle de données du fichier projet ✅
 
 **Livrables** : [`docs/modele-donnees.md`](../modele-donnees.md) et le schéma
-exécutable [`docs/schema/schema.sql`](../schema/schema.sql) — 14/12/2026.
+exécutable [`internal/store/schema.sql`](../../internal/store/schema.sql) — 14/12/2026.
 
 Définir le schéma SQLite, en séparant nettement les deux familles de données.
 
@@ -469,7 +472,7 @@ pas encore tourné**, cela demandant une PR, donc un commit — qui revient à T
 | E-01 | Le plan prévoyait « une map à 1 ligne, puis une map à 5 lignes ». Les maps réelles sont `Elderland` (test : 0 ligne Navigator, 2 quais, 1 train suivi) et `Midway` (principale : 10 lignes actives, 76 quais, 38 trains). Vérifié en F1 par décompte des UUID de ligne. | **Validé** le 12/12/2026 |
 | E-02 | Le `CLAUDE.md` prévoit une map de test « versionnée dans le dépôt ». Les maps sont des sauvegardes complètes de plusieurs Mo. Retenu : un extrait réduit sous `testdata/`, avec les fichiers `data/` utiles **et quelques fichiers `region/` réels** pour que les tests puissent lire les blocs. | **Validé** le 12/12/2026 |
 | E-03 | Proposition de passer de six à huit fonctionnalités, en sortant la détection des mods et la CI de « Mise en place ». | **Refusé** le 12/12/2026 — découpage maintenu à six fonctionnalités, conforme au plan. La détection des mods est traitée dans F2, la CI dans F6. |
-| E-04 | Le plan affirme au lot 2 que « les lignes viennent de Navigator, et chaque train est rattaché à une ligne via Navigator ». F1 montre que `TrainLines` est vide sur les deux maps et qu'Elderland n'a aucune ligne Navigator, tout en ayant un horaire Create complet. Retenu : le modèle porte l'**origine** de chaque ligne — Navigator, déduite des horaires Create, ou saisie manuelle — par ordre de priorité. L'outil reste utile sur toute map Create ; Navigator devient un enrichissement, pas un prérequis. **Conséquence** : le lot 2 doit implémenter la déduction de lignes depuis les horaires, ce qui élargit son périmètre. | **Validé** le 12/12/2026 |
+| E-04 | Le plan affirme au lot 2 que « les lignes viennent de Navigator, et chaque train est rattaché à une ligne via Navigator ». F1 montre qu'Elderland n'a aucune ligne Navigator, tout en ayant un horaire Create complet. Retenu : le modèle porte l'**origine** de chaque ligne — Navigator, déduite des horaires Create, ou saisie manuelle — par ordre de priorité. L'outil reste utile sur toute map Create ; Navigator devient un enrichissement, pas un prérequis. **Conséquence** : le lot 2 doit implémenter la déduction de lignes depuis les horaires, ce qui élargit son périmètre. **Rectification du 15/12/2026** : l'argument « `TrainLines` est vide sur les deux maps » était faux — ce compound porte le nom et la couleur des 10 lignes de Midway. L'écart tient malgré tout sur son second argument, intact : Elderland n'a aucune ligne Navigator tout en ayant un horaire Create complet. La conclusion — origine portée par chaque ligne, Navigator en enrichissement — est inchangée ; seules les lacunes L-01 et L-03 sont révisées. | **Validé** le 12/12/2026 |
 | E-05 | Le plan prévoit au lot 2 des temps de parcours « estimés à partir de la longueur des voies et de la vitesse des trains ». F1 montre que Navigator **mesure** déjà ces temps en jeu (`Dwell`, `Leg`, `TotalDuration`), accélérations et arrêts aux signaux compris. Retenu : la mesure quand elle existe, l'estimation en repli, les deux coexistant dans le modèle. | **Validé** le 13/12/2026 |
 | E-06 | **Écart retiré le 14/12/2026 — le plan avait raison.** Le 12/12, n'ayant trouvé aucune instruction `railways:*` dans les horaires des deux maps, j'avais conclu que le mécanisme reposait sur une station ordinaire déclarée dans l'horaire, et non sur « l'instruction de Steam 'n' Rails » annoncée par le plan au lot 2. Le point de passage créé en jeu le 14/12 sur `Elderland` montre que l'instruction **existe bel et bien** : `railways:waypoint_destination`, de forme identique à `create:destination` (`Data/Text` seul), sans condition `create:delay`. Mon relevé était une conclusion tirée d'une absence : aucune des deux maps n'utilisait alors de point de passage. **Ce qui reste acquis** : l'attribut porte sur le couple (ligne, station) et non sur la station, car dans le graphe le point de passage est une `create:station` ordinaire, avec les mêmes 8 champs et aucun marqueur. Le modèle de données est donc inchangé ; seul le critère de lecture change — c'est l'`Id` de l'instruction, pas l'absence de délai. **Conséquence** : Steam 'n' Rails devient nécessaire à l'existence d'un point de passage. | **Retiré** le 14/12/2026 |
 | E-07 | Le plan ne prévoit **aucune vue générale du réseau à l'écran** : le lot 5 ne produit que des fichiers (Tableau Minecraft et PNG), et le « rendu géographique simplifié » n'y est qu'une *option* du plan schématique. Or les détails du lot 4 (altitude, pentes, souterrain / sol / viaduc, tronçons électrifiés, cantons, aiguillages) ne se lisent qu'aux vraies coordonnées, qu'une carte schématique déforme par construction. Retenu : l'interface comporte une **carte interactive à deux vues distinctes** — schématique (lecture du réseau) et géographique (données spatiales du lot 4) — en plus des fichiers produits par `render`. **Conséquences** : (1) les données affichées restent au périmètre du lot 4, aucun nouveau lot n'est créé ; (2) le lot 4 précédant le lot 5, l'ordonnancement est à trancher au démarrage du lot 4 — carte construite au lot 5 avec des tableaux d'abord, ou inversion des deux lots. | **Validé** le 14/12/2026 |
@@ -517,7 +520,7 @@ Ils sont repris dans le document du lot indiqué, et c'est là qu'ils seront ex�
 | # | Cas de test | Attendu | Lot |
 | --- | --- | --- | --- |
 | R-03 | Lecture du `create_tracks.dat` d'`Elderland` | `RailGraphs`, `SignalBlocks`, `Trains`, `DimensionPalette` lus | 1 |
-| R-04 | Lecture du `create_tracks.dat` de `Midway` (1,47 Mo) | Lecture complète sans erreur ni saturation mémoire | 1 |
+| R-04 | Lecture du `create_tracks.dat` de `Midway` (1,45 Mo) | Lecture complète sans erreur ni saturation mémoire | 1 |
 | R-05 | Détection des mods sur `Elderland` | Electro Energetics : **déclaré sans données**. Navigator : **déclaré sans données** (0 ligne) | 1 |
 | R-06 | Détection des mods sur `Midway` | Electro Energetics : **actif**. Navigator : **actif** | 1 |
 | R-07 | Horodatage des fichiers des deux maps en jeu, avant et après exécution | **Identique** : aucune écriture dans la map | 1 |
