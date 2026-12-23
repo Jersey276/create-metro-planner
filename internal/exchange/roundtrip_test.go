@@ -99,3 +99,81 @@ func TestAnEmptyFileClearsTheEnteredTables(t *testing.T) {
 		}
 	}
 }
+
+// L'ordre d'écriture couvre TOUTES les tables saisies du schéma, et dans l'ordre
+// des clés étrangères. Une table ajoutée au schéma sans l'être ici échapperait au
+// vidage comme à la réécriture : elle survivrait à un réimport censé tout
+// remplacer, et ne sortirait jamais à l'export.
+func TestEveryEnteredTableIsCovered(t *testing.T) {
+	db := newProject(t)
+
+	listed := map[string]bool{}
+	for _, table := range exchange.EnteredWriteOrder() {
+		listed[table] = true
+	}
+
+	rows, err := db.SQL().Query(
+		`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'saisi\_%' ESCAPE '\'
+		  ORDER BY name`)
+	if err != nil {
+		t.Fatalf("lecture du schéma : %v", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var found int
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatalf("scan : %v", err)
+		}
+		found++
+		if !listed[name] {
+			t.Errorf("%s existe au schéma mais n'est ni vidée ni réécrite", name)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("parcours : %v", err)
+	}
+	if found != len(exchange.EnteredWriteOrder()) {
+		t.Errorf("%d tables saisies au schéma, %d dans l'ordre d'écriture",
+			found, len(exchange.EnteredWriteOrder()))
+	}
+}
+
+// L'ordre d'écriture suit les clés étrangères : écrire une règle avant son
+// réseau échouerait, et vider dans l'autre sens aussi.
+func TestEnteredWriteOrderFollowsForeignKeys(t *testing.T) {
+	db := newProject(t)
+	order := exchange.EnteredWriteOrder()
+	rank := make(map[string]int, len(order))
+	for i, table := range order {
+		rank[table] = i
+	}
+
+	for i, table := range order {
+		rows, err := db.SQL().Query(`SELECT "table" FROM pragma_foreign_key_list(?)`, table)
+		if err != nil {
+			t.Fatalf("clés étrangères de %s : %v", table, err)
+		}
+		for rows.Next() {
+			var parent string
+			if err := rows.Scan(&parent); err != nil {
+				_ = rows.Close()
+				t.Fatalf("scan : %v", err)
+			}
+			at, known := rank[parent]
+			if !known {
+				continue // table extraite, hors du périmètre de l'échange
+			}
+			if at >= i {
+				t.Errorf("%s (rang %d) dépend de %s (rang %d) : écrite trop tôt",
+					table, i, parent, at)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			t.Fatalf("parcours : %v", err)
+		}
+		_ = rows.Close()
+	}
+}

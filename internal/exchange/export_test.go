@@ -13,3 +13,8 @@ func AllowedValues() map[string][]string {
 		"saisi_carriage_role.role":       carriageRoles,
 	}
 }
+
+// EnteredWriteOrder expose l'ordre d'écriture au test externe, qui le confronte
+// au schéma : une table saisie ajoutée plus tard et oubliée ici ne serait ni
+// vidée ni réécrite, et disparaîtrait silencieusement de tout aller-retour.
+func EnteredWriteOrder() []string { return enteredWriteOrder }

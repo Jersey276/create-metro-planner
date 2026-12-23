@@ -294,3 +294,59 @@ func TestADuplicatedNetworkStationIsOnlyAWarning(t *testing.T) {
 		t.Errorf("%d gares écrites pour un doublon, attendu 1", got)
 	}
 }
+
+// Une couleur malformée est refusée aux trois endroits où le format l'attend.
+// Le schéma documente #RRGGBB sans le contraindre : sans cette validation, une
+// faute de frappe ne se verrait qu'à l'affichage.
+func TestMalformedColoursAreRefused(t *testing.T) {
+	cases := []struct {
+		what string
+		file *exchange.File
+		at   string
+	}{
+		{"réseau", &exchange.File{
+			FormatVersion: exchange.FormatVersion,
+			Networks:      []exchange.Network{{Name: "M", Color: "rouge"}},
+		}, "reseaux[0].couleur"},
+		// Bonne longueur, mauvais alphabet : c'est le cas que la seule
+		// vérification de longueur laisserait passer.
+		{"ligne", &exchange.File{
+			FormatVersion: exchange.FormatVersion,
+			Lines:         []exchange.Line{{UUID: "l", Color: "#GGHHII"}},
+		}, "lignes[0].couleur"},
+		{"livrée", &exchange.File{
+			FormatVersion: exchange.FormatVersion,
+			Compos: []exchange.Compo{{Signature: "s", Liveries: []exchange.Livery{
+				{Name: "Origine", Color: "#12345"},
+			}}},
+		}, "compositions[0].livrees[0].couleur"},
+	}
+
+	for _, c := range cases {
+		t.Run(c.what, func(t *testing.T) {
+			var found bool
+			for _, i := range exchange.Validate(c.file) {
+				if i.Location == c.at && i.Severity == "error" {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("couleur malformée acceptée sur %s", c.what)
+			}
+		})
+	}
+}
+
+// Les couleurs valides passent, dans les deux casses, et une couleur absente
+// n'est pas une faute : le champ est facultatif.
+func TestValidColoursPass(t *testing.T) {
+	for _, color := range []string{"#E2001A", "#e2001a", "#000000", "#FFFFFF", ""} {
+		f := &exchange.File{
+			FormatVersion: exchange.FormatVersion,
+			Networks:      []exchange.Network{{Name: "M", Color: color}},
+		}
+		if issues := exchange.Validate(f); len(issues) != 0 {
+			t.Errorf("couleur %q refusée : %+v", color, issues)
+		}
+	}
+}

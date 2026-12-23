@@ -89,12 +89,12 @@ func Apply(db *sql.DB, f *File, path, toolVersion string) error {
 	}
 	// Les réseaux d'abord : tout ce qui suit s'y rattache par nom, et les
 	// identifiants qu'ils reçoivent ici n'existent pas avant.
-	var k keys
-	if err := writeNetworks(tx, f, &k); err != nil {
+	ids := netIDs{}
+	if err := writeNetworks(tx, f, ids); err != nil {
 		return err
 	}
 	for _, write := range writers {
-		if err := write(tx, f, &k); err != nil {
+		if err := write(tx, f, ids); err != nil {
 			return err
 		}
 	}
@@ -112,7 +112,7 @@ func Apply(db *sql.DB, f *File, path, toolVersion string) error {
 }
 
 // writers run after writeNetworks, which the lines depend on by name.
-var writers = []func(*sql.Tx, *File, *keys) error{
+var writers = []func(*sql.Tx, *File, netIDs) error{
 	writeLines, writeStations, writePrefixes,
 	writeGroups, writeTrains, writeCompos,
 }

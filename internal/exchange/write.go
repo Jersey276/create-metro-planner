@@ -5,20 +5,16 @@ import (
 	"fmt"
 )
 
-// keys carries the ids SQLite assigned while writing.
+// netIDs maps a network's name to the id SQLite gave it.
 //
 // Les identifiants ne figurent pas dans le fichier : ils sont attribués à
-// l'écriture, et les lignes qui désignent un réseau par son nom ont besoin de
-// cette correspondance. Passé en paramètre et non porté par une variable de
+// l'écriture, et les lignes, qui désignent leur réseau par son nom, ont besoin de
+// cette correspondance. Passée en paramètre et non portée par une variable de
 // paquet, deux réimports simultanés ne devant pas se marcher dessus.
-type keys struct {
-	networks map[string]int64
-	groups   map[string]int64
-}
+type netIDs map[string]int64
 
 // writeNetworks inserts the networks, then their rules and stations.
-func writeNetworks(tx *sql.Tx, f *File, k *keys) error {
-	k.networks = make(map[string]int64, len(f.Networks))
+func writeNetworks(tx *sql.Tx, f *File, ids netIDs) error {
 	for _, n := range f.Networks {
 		res, err := tx.Exec(
 			`INSERT INTO saisi_network (name, color, notes) VALUES (?, ?, ?)`,
@@ -30,7 +26,7 @@ func writeNetworks(tx *sql.Tx, f *File, k *keys) error {
 		if err != nil {
 			return fmt.Errorf("identifiant du réseau %q : %w", n.Name, err)
 		}
-		k.networks[n.Name] = id
+		ids[n.Name] = id
 
 		for _, r := range n.Rules {
 			// Activée par défaut : le fichier ne porte la clé que pour l'infirmer.
@@ -56,11 +52,11 @@ func writeNetworks(tx *sql.Tx, f *File, k *keys) error {
 	return nil
 }
 
-func writeLines(tx *sql.Tx, f *File, k *keys) error {
+func writeLines(tx *sql.Tx, f *File, ids netIDs) error {
 	for _, l := range f.Lines {
 		var network any
 		if l.Network != "" {
-			id, ok := k.networks[l.Network]
+			id, ok := ids[l.Network]
 			if !ok {
 				return fmt.Errorf("ligne %q : réseau %q introuvable", l.UUID, l.Network)
 			}
@@ -76,7 +72,7 @@ func writeLines(tx *sql.Tx, f *File, k *keys) error {
 	return nil
 }
 
-func writeStations(tx *sql.Tx, f *File, _ *keys) error {
+func writeStations(tx *sql.Tx, f *File, _ netIDs) error {
 	for _, s := range f.Stations {
 		if _, err := tx.Exec(
 			`INSERT INTO saisi_station_type (station_uuid, forced_type, notes) VALUES (?, ?, ?)`,
@@ -87,7 +83,7 @@ func writeStations(tx *sql.Tx, f *File, _ *keys) error {
 	return nil
 }
 
-func writePrefixes(tx *sql.Tx, f *File, _ *keys) error {
+func writePrefixes(tx *sql.Tx, f *File, _ netIDs) error {
 	for _, p := range f.Prefixes {
 		if _, err := tx.Exec(
 			`INSERT INTO saisi_station_prefix (station_type, prefix) VALUES (?, ?)`,
@@ -98,8 +94,7 @@ func writePrefixes(tx *sql.Tx, f *File, _ *keys) error {
 	return nil
 }
 
-func writeGroups(tx *sql.Tx, f *File, k *keys) error {
-	k.groups = make(map[string]int64, len(f.Groups))
+func writeGroups(tx *sql.Tx, f *File, _ netIDs) error {
 	for _, g := range f.Groups {
 		res, err := tx.Exec(`INSERT INTO saisi_station_group (name) VALUES (?)`, g.Name)
 		if err != nil {
@@ -109,7 +104,6 @@ func writeGroups(tx *sql.Tx, f *File, k *keys) error {
 		if err != nil {
 			return fmt.Errorf("identifiant du groupe %q : %w", g.Name, err)
 		}
-		k.groups[g.Name] = id
 
 		for _, m := range g.Members {
 			if _, err := tx.Exec(
@@ -123,7 +117,7 @@ func writeGroups(tx *sql.Tx, f *File, k *keys) error {
 	return nil
 }
 
-func writeTrains(tx *sql.Tx, f *File, _ *keys) error {
+func writeTrains(tx *sql.Tx, f *File, _ netIDs) error {
 	for _, tr := range f.Trains {
 		for _, c := range tr.Carriages {
 			if _, err := tx.Exec(
@@ -136,7 +130,7 @@ func writeTrains(tx *sql.Tx, f *File, _ *keys) error {
 	return nil
 }
 
-func writeCompos(tx *sql.Tx, f *File, _ *keys) error {
+func writeCompos(tx *sql.Tx, f *File, _ netIDs) error {
 	for _, c := range f.Compos {
 		if _, err := tx.Exec(
 			`INSERT INTO saisi_composition (signature, name, notes) VALUES (?, ?, ?)`,
