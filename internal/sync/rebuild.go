@@ -12,21 +12,34 @@ import (
 // L'appelant fournit la transaction : la reconstruction n'est qu'une étape d'un
 // import, qui doit réussir ou échouer d'un bloc avec le rapport qui l'accompagne.
 func rebuildExtracted(tx *sql.Tx, w *model.World) error {
-	if err := clearExtracted(tx); err != nil {
+	keep := preserved(w)
+	if err := stashCascaded(tx, keep); err != nil {
+		return err
+	}
+	if err := clearExtracted(tx, keep); err != nil {
 		return err
 	}
 	for _, fill := range fillers {
-		if err := fill(tx, w); err != nil {
+		if keep[fill.table] {
+			continue
+		}
+		if err := fill.write(tx, w); err != nil {
 			return err
 		}
 	}
-	return nil
+	return restoreCascaded(tx, keep)
 }
 
 // clearExtracted empties every extracted table, children before parents.
-func clearExtracted(tx *sql.Tx) error {
+//
+// Les tables de keep sont laissées telles quelles : leur extracteur n'a pas
+// tourné, et les réécrire depuis un World qui les ignore les viderait.
+func clearExtracted(tx *sql.Tx, keep map[string]bool) error {
 	for i := len(extractedTables) - 1; i >= 0; i-- {
 		table := extractedTables[i]
+		if keep[table] {
+			continue
+		}
 		// Le nom vient d'une constante du paquet, jamais d'une entrée : il n'y a
 		// pas de paramètre possible pour un nom de table en SQL.
 		if _, err := tx.Exec("DELETE FROM " + table); err != nil {
@@ -37,14 +50,34 @@ func clearExtracted(tx *sql.Tx) error {
 }
 
 // filler writes one slice of the World into its table.
-type filler func(tx *sql.Tx, w *model.World) error
+//
+// La table est nommée pour que la reconstruction sache sauter le remplisseur
+// d'une table préservée. Le saut ne change aujourd'hui aucun résultat — un
+// extracteur sauté ne verse rien, et insertEach sort sur zéro ligne — mais il
+// dit l'intention, et couvre le cas d'un remplisseur qui écrirait autre chose
+// que le contenu d'une tranche.
+type filler struct {
+	table string
+	write func(tx *sql.Tx, w *model.World) error
+}
 
 // fillers runs in the order of extractedTables, parents first.
 var fillers = []filler{
-	fillMods, fillDimensions, fillGraphs, fillStations,
-	fillGroups, fillGroupMembers, fillEdges, fillSignals,
-	fillSignalBlocks, fillLines, fillLineStops,
-	fillTrains, fillCarriages, fillMeasured, fillServices,
+	{"extrait_mod", fillMods},
+	{"extrait_dimension", fillDimensions},
+	{"extrait_rail_graph", fillGraphs},
+	{"extrait_station", fillStations},
+	{"extrait_station_group", fillGroups},
+	{"extrait_station_group_member", fillGroupMembers},
+	{"extrait_track_edge", fillEdges},
+	{"extrait_signal", fillSignals},
+	{"extrait_signal_block", fillSignalBlocks},
+	{"extrait_line", fillLines},
+	{"extrait_line_stop", fillLineStops},
+	{"extrait_train", fillTrains},
+	{"extrait_carriage", fillCarriages},
+	{"extrait_measured_time", fillMeasured},
+	{"extrait_train_service", fillServices},
 }
 
 // insertEach prepares one statement and runs it over n rows.
@@ -327,4 +360,45 @@ func fillServices(tx *sql.Tx, w *model.World) error {
 			s := w.Services[i]
 			return []any{s.TrainUUID, s.TotalDuration, nullString(s.State), s.DelayOffset}
 		})
+}
+
+// stashCascaded copies the preserved tables a train wipe would cascade away.
+//
+// Une table temporaire plutôt qu'un relevé en mémoire : les colonnes sont ainsi
+// celles du schéma, quelles qu'elles deviennent, et rien n'est à tenir à jour
+// ici quand une colonne s'ajoute. Elle vit le temps de la transaction.
+func stashCascaded(tx *sql.Tx, keep map[string]bool) error {
+	for _, table := range cascadeFromTrains {
+		if !keep[table] {
+			continue
+		}
+		// Les noms viennent de constantes du paquet, jamais d'une entrée.
+		if _, err := tx.Exec(`CREATE TEMP TABLE stash_` + table + ` AS SELECT * FROM ` + table); err != nil {
+			return fmt.Errorf("mise de côté de %s : %w", table, err)
+		}
+	}
+	return nil
+}
+
+// restoreCascaded puts the stashed rows back, once the trains are rewritten.
+//
+// Une ligne dont le train a disparu de la sauvegarde ne revient pas : la clé
+// étrangère la refuserait, et c'est le comportement voulu — ce train-là a bien
+// été retiré, par un extracteur qui a tourné.
+func restoreCascaded(tx *sql.Tx, keep map[string]bool) error {
+	for _, table := range cascadeFromTrains {
+		if !keep[table] {
+			continue
+		}
+		stash := `stash_` + table
+		if _, err := tx.Exec(
+			`INSERT INTO ` + table + ` SELECT * FROM ` + stash +
+				` WHERE train_uuid IN (SELECT uuid FROM extrait_train)`); err != nil {
+			return fmt.Errorf("restauration de %s : %w", table, err)
+		}
+		if _, err := tx.Exec(`DROP TABLE ` + stash); err != nil {
+			return fmt.Errorf("nettoyage de %s : %w", stash, err)
+		}
+	}
+	return nil
 }

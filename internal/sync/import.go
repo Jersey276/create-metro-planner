@@ -52,7 +52,13 @@ func Import(db *store.DB, savePath, toolVersion string) (*Result, error) {
 		return nil, err
 	}
 
-	after := fieldsOf(w)
+	// Relu en base et non déduit de w : une table préservée — son extracteur
+	// n'ayant pas tourné — garde des lignes que w ne porte pas, et les déduire
+	// de w les dirait supprimées.
+	after, err := takeSnapshot(tx)
+	if err != nil {
+		return nil, err
+	}
 	changes := diff(before, after)
 	if err := writeChanges(tx, id, changes); err != nil {
 		return nil, err

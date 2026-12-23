@@ -1,5 +1,7 @@
 package sync
 
+import "github.com/Jersey276/create-metro-planner/internal/model"
+
 // extractedTables lists the extrait_* tables, parents before children.
 //
 // L'ordre suit les clés étrangères : remplir dans cet ordre, vider dans l'ordre
@@ -28,6 +30,48 @@ var extractedTables = []string{
 	"extrait_composition",
 	"extrait_train",
 	"extrait_carriage",
+	"extrait_measured_time",
+	"extrait_train_service",
+}
+
+// tableOwner names, for the tables an optional extractor alone fills, the mod
+// that extractor requires.
+//
+// Sert à ne pas vider ce que personne n'a relu : un extracteur sauté laisse ses
+// tables en place, faute de quoi un fichier déplacé effacerait du fichier projet
+// des données qui existent toujours en jeu. Les tables absentes de cette carte
+// n'ont pas de propriétaire exclusif — elles viennent de create_tracks.dat, dont
+// l'absence fait échouer l'import au lieu de le vider.
+var tableOwner = map[string]string{
+	"extrait_station_group":        model.ModNavigator,
+	"extrait_station_group_member": model.ModNavigator,
+	"extrait_line":                 model.ModNavigator,
+	"extrait_line_stop":            model.ModNavigator,
+	"extrait_measured_time":        model.ModNavigator,
+	"extrait_train_service":        model.ModNavigator,
+}
+
+// preserved lists the tables this read must leave untouched.
+func preserved(w *model.World) map[string]bool {
+	if len(w.Skipped) == 0 {
+		return nil
+	}
+	out := map[string]bool{}
+	for table, mod := range tableOwner {
+		if w.WasSkipped(mod) {
+			out[table] = true
+		}
+	}
+	return out
+}
+
+// cascadeFromTrains lists the preserved tables that a train wipe would take out.
+//
+// Les deux rattachent leurs lignes à extrait_train par un ON DELETE CASCADE, et
+// l'extracteur de trains, lui, tourne toujours : vider sa table emporte donc ces
+// lignes même quand elles sont censées être préservées. Les laisser en place ne
+// suffit pas, il faut les remettre après que les trains ont été réécrits.
+var cascadeFromTrains = []string{
 	"extrait_measured_time",
 	"extrait_train_service",
 }

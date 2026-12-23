@@ -4,8 +4,6 @@ import (
 	"database/sql"
 	"fmt"
 	"sort"
-
-	"github.com/Jersey276/create-metro-planner/internal/model"
 )
 
 // tracked entity types, those a player can annotate.
@@ -95,42 +93,6 @@ type change struct {
 	field      string
 	old        string
 	new        string
-}
-
-// fieldsOf reads the comparable fields of a World, as takeSnapshot reads them
-// from the database — the two must describe the same thing to be comparable.
-func fieldsOf(w *model.World) *snapshot {
-	s := &snapshot{
-		stations: make(map[string]map[string]string, len(w.Stations)),
-		lines:    make(map[string]map[string]string, len(w.Lines)),
-		trains:   make(map[string]map[string]string, len(w.Trains)),
-	}
-	for _, st := range w.Stations {
-		s.stations[st.UUID] = map[string]string{
-			"name":       st.Name,
-			"graph_uuid": st.GraphUUID,
-			"block_x":    fmt.Sprint(st.BlockPos.X),
-			"block_y":    fmt.Sprint(st.BlockPos.Y),
-			"block_z":    fmt.Sprint(st.BlockPos.Z),
-		}
-	}
-	for _, l := range w.Lines {
-		s.lines[l.UUID] = map[string]string{
-			"raw_name":  l.RawName,
-			"raw_color": l.RawColor,
-			"category":  l.Category,
-			"status":    string(l.Status),
-		}
-	}
-	for _, t := range w.Trains {
-		s.trains[t.UUID] = map[string]string{
-			"name":           t.Name,
-			"line_uuid":      t.LineUUID,
-			"graph_uuid":     t.GraphUUID,
-			"carriage_count": fmt.Sprint(len(t.Carriages)),
-		}
-	}
-	return s
 }
 
 // diff compares two snapshots, in the tracked types' order.

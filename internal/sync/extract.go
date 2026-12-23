@@ -75,6 +75,11 @@ func ExtractSave(savePath string) (*model.World, error) {
 
 	for _, e := range extractors {
 		if !runnable(e, s, active) {
+			// Noté plutôt que passé sous silence : la reconstruction a besoin de
+			// savoir qu'une tranche vide vient d'une lecture qui n'a pas eu lieu.
+			if id := e.RequiredMod(); id != "" {
+				w.Skipped = append(w.Skipped, id)
+			}
 			continue
 		}
 		if err := e.Extract(s, &w); err != nil {

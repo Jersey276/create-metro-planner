@@ -47,3 +47,19 @@ func TestEmptyWorldActivatesNothing(t *testing.T) {
 		t.Error("un World vide ne doit activer aucun mod")
 	}
 }
+
+// WasSkipped distingue l'extracteur qui n'a pas tourné de celui qui n'a rien
+// trouvé : c'est ce qui évite qu'une tranche vide passe pour une disparition.
+func TestWasSkipped(t *testing.T) {
+	w := World{Skipped: []string{ModNavigator}}
+	if !w.WasSkipped(ModNavigator) {
+		t.Error("l'extracteur noté sauté n'est pas reconnu")
+	}
+	if w.WasSkipped("create") {
+		t.Error("un extracteur qui a tourné est donné pour sauté")
+	}
+	var vierge World
+	if vierge.WasSkipped(ModNavigator) {
+		t.Error("aucun extracteur sauté, et pourtant reconnu comme tel")
+	}
+}
