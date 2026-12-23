@@ -10,7 +10,7 @@ import (
 	"github.com/Jersey276/create-metro-planner/internal/nbt"
 )
 
-// parseMeasured reads the times Navigator measured in game (écart E-05).
+// parseMeasured reads the times Navigator measured in game.
 //
 // Navigator chronomètre chaque arrêt et chaque trajet au fil des passages :
 // accélérations, freinages et attentes aux signaux comprises. C'est une donnée
