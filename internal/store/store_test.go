@@ -18,7 +18,7 @@ func newFile(t *testing.T) string {
 // TestCreateAppliesSchema couvre R-12 : création d'un fichier projet vide depuis
 // schema.sql, avec un schéma conforme.
 //
-// Les attendus sont relevés sur le schéma lui-même (34 tables, 12 index,
+// Les attendus sont relevés sur le schéma lui-même (35 tables, 13 index,
 // 2 vues) : si une table est ajoutée sans que ce test bouge, c'est le signe
 // qu'elle n'est pas passée par la revue du modèle.
 func TestCreateAppliesSchema(t *testing.T) {
@@ -32,8 +32,8 @@ func TestCreateAppliesSchema(t *testing.T) {
 		query string
 		want  int
 	}{
-		"tables": {"SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'", 34},
-		"index":  {"SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND sql IS NOT NULL", 12},
+		"tables": {"SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'", 35},
+		"index":  {"SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND sql IS NOT NULL", 13},
 		"vues":   {"SELECT COUNT(*) FROM sqlite_master WHERE type='view'", 2},
 	}
 	for label, c := range counts {
@@ -271,8 +271,8 @@ func TestOpenKeepsSchema(t *testing.T) {
 	).Scan(&n); err != nil {
 		t.Fatalf("décompte après réouverture : %v", err)
 	}
-	if n != 34 {
-		t.Errorf("%d tables après réouverture, attendu 34", n)
+	if n != 35 {
+		t.Errorf("%d tables après réouverture, attendu 35", n)
 	}
 }
 

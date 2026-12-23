@@ -26,10 +26,14 @@ const (
 // Electro Energetics les écrit dans les trains de Create même sur une map où il
 // n'est pas utilisé.
 type Train struct {
-	UUID            string
-	Name            string
-	GraphUUID       string
+	UUID      string
+	Name      string
+	GraphUUID string
+	// Un horaire peut desservir plusieurs lignes, une par section : LineUUIDs
+	// les porte toutes, LineUUID n'est renseigné que s'il n'y en a qu'une.
 	LineUUID        string
+	LineUUIDs       []string
+	Schedule        *Schedule // nil pour un train sans horaire
 	Length          float64
 	CarriageSpacing float64
 	MaxSpeed        float64

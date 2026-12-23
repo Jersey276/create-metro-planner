@@ -34,7 +34,7 @@ type Line struct {
 	Status   LineStatus
 	RawName  string
 	RawColor string // #RRGGBB, vide hors Navigator et pour une ligne historique
-	Category string // travel_section → TrainCategory
+	Category string // nom de la catégorie Navigator citée par travel_section
 	Stops    []LineStop
 }
 
@@ -50,7 +50,7 @@ type LineStop struct {
 	// autre. Se lit sur railways:waypoint_destination au lieu de
 	// create:destination, et exige donc Steam 'n' Rails.
 	IsWaypoint bool
-	DwellTicks int
+	DwellTicks *int64
 	// Index d'origine dans l'horaire et non un rang : les clés ne sont pas
 	// contiguës côté Navigator.
 	ScheduleIndex int

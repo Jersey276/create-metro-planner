@@ -52,8 +52,8 @@ d'entrée, est ajoutée par l'écart E-13.
 
 | # | Fonctionnalité | Issue | Dépend de | État |
 | --- | --- | --- | --- | --- |
-| F1 | Lignes et desserte depuis les horaires Create | [#14](https://github.com/Jersey276/create-metro-planner/issues/14) | lot 1 | ⬜ |
-| F2 | Nom, couleur et statut des lignes via Navigator | [#15](https://github.com/Jersey276/create-metro-planner/issues/15) | F1 | ⬜ — **largement livrée par le lot 1**, voir ci-dessous |
+| F1 | Lignes et desserte depuis les horaires Create | [#14](https://github.com/Jersey276/create-metro-planner/issues/14) | lot 1 | 🔵 **en cours** depuis le 23/12, branche `feat/2-lignes-horaires` · F2 fondue dedans (D-57) |
+| F2 | Nom, couleur et statut des lignes via Navigator | [#15](https://github.com/Jersey276/create-metro-planner/issues/15) | F1 | ➡️ **fondue dans F1** (D-57) |
 | F3 | Capacité des wagons et rôles | [#16](https://github.com/Jersey276/create-metro-planner/issues/16) | lot 1 | ⬜ |
 | F4 | Compositions, noms et livrées | [#17](https://github.com/Jersey276/create-metro-planner/issues/17) | F3 | ⬜ |
 | F5 | Temps de parcours et incohérences | [#18](https://github.com/Jersey276/create-metro-planner/issues/18) | F1 | ⬜ |
@@ -139,12 +139,20 @@ Ajoutée par E-13. Elle couvre :
 
 ## 2. Décisions
 
-Aucune décision prise à ce stade. Engagent ce lot : **D-04**, **D-05** et les écarts
+Engagent aussi ce lot : **D-04**, **D-05** et les écarts
 **E-04**, **E-05** du lot 0 ; **D-21**, **D-26**, **D-27**, **D-28** et **D-44** du lot 1.
 
 | # | Date | Décision | Justification |
 | --- | --- | --- | --- |
-| — | — | *(à compléter au démarrage du lot)* | |
+| D-54 | 23/12/2026 | **La desserte d'une ligne est prise sur l'horaire d'un seul de ses trains, celui de plus petit UUID.** | Mesuré au démarrage de F1 (P-09) : sur Midway, les trains d'une même ligne ont **tous exactement le même horaire** — 1 horaire distinct par ligne, jusqu'à 9 trains sur la ligne A. Lire un horaire suffit donc. L'ordre des UUID plutôt que celui du fichier, pour que la desserte ne change pas d'un import à l'autre si Create réordonne ses trains. Le cas de trains divergents sur une même ligne reste possible en jeu : il relève des incohérences de F5. |
+| D-55 | 23/12/2026 | **Une ligne déduite d'un horaire sans `travel_section` est identifiée par l'empreinte de sa desserte**, mise en forme d'UUID version 5. | Tranché par Tristan (P-08), entre l'empreinte et l'UUID du premier train. Deux trains au même horaire donnent une seule ligne, ce que D-54 rend nécessaire. Contrepartie assumée : modifier l'horaire en jeu crée une nouvelle ligne, et la saisie de l'ancienne devient un conflit à rattacher (D-44, D-45). L'empreinte porte sur le genre de chaque entrée (arrêt ou point de passage) et sa destination, rien d'autre : un temps d'arrêt modifié ne change pas la ligne. Sa valeur est figée par un test, un changement de calcul détachant toutes les saisies au premier import suivant. |
+| D-56 | 23/12/2026 | **Un train se rattache à ses lignes par une table `extrait_train_line`**, et `extrait_train.line_uuid` n'est renseigné que s'il n'y en a qu'une. `store.SchemaVersion` passe à 2. | Application de l'écart E-16, tranché par Tristan. Mesuré au démarrage : 2 horaires de Midway portent deux lignes chacun (la F et le tram, dédoublés par sens) ; une colonne unique aurait laissé « F - C.C. Hospital » et « Green Line - Eng » sans aucun train. Tristan a depuis fusionné ces lignes en jeu, mais garde le cas comme possible — ligne à fourche notamment. L'extrait figé le conserve, et c'est lui que la recette éprouve. **Conséquence** : un fichier projet créé avant F1 n'a pas la table et doit être recréé, la procédure de migration n'existant pas (M-07). Aucun fichier de ce type n'existe hors des tests, faute de point d'entrée. |
+| D-57 | 23/12/2026 | **F2 est fondue dans F1.** | Tranché par Tristan (P-10). Ce que le lot 1 n'avait pas fait de F2 — la catégorie et la fusion des sources — se lit dans les instructions `travel_section` que F1 lit de toute façon. La PR de F1 ferme donc aussi #15, et ses recettes R-34 à R-38 sont jouées en F1. |
+| D-58 | 23/12/2026 | **Un horaire se découpe en sections, une par `travel_section`, et les arrêts qui précèdent la première appartiennent à la dernière si l'horaire est cyclique.** La gare revendiquée par `IncludePreviousStation` s'ajoute en tête de section, sauf si la ligne la dessert déjà par une autre de ses sections. | Relevé sur Midway : 68 sections, dont la plupart **ne sont pas en tête d'horaire** — la ligne A commence par 7 arrêts avant sa première section. Sans le report cyclique, ces arrêts n'auraient appartenu à aucune ligne. `IncludePreviousStation` vaut 1 sur 41 sections : c'est la gare de départ du trajet. Le test d'appartenance remplace un premier critère, « la section précédente sert une autre ligne », qu'un test a pris en défaut : sur un horaire non cyclique à une section, la section précédente était elle-même, et la gare de départ se perdait. |
+| D-59 | 23/12/2026 | **Une destination se résout par son nom exact, puis par le graphe du train ; si plusieurs quais restent candidats, la gare reste non résolue.** | Les 379 destinations des deux maps correspondent toutes exactement à un nom de gare, sans joker. Mais Midway compte 113 gares pour 91 noms, et **8 arrêts** (lignes A, B, C et D) désignent deux quais homonymes **du même graphe** : Create choisit alors en jeu le quai libre. Ce n'est pas une gare introuvable, et F5 devra les distinguer : `station_uuid` est nul dans les deux cas, mais seule l'absence de tout candidat est une incohérence. |
+| D-60 | 23/12/2026 | **La déduction des lignes vit dans `internal/analysis`, appelée par `sync` après les extracteurs.** `extrait_line` et `extrait_line_stop` n'appartiennent plus à Navigator seul ; quand Navigator est sauté, le nom, la couleur, la catégorie et les lignes historiques sont reportés de l'import précédent. | L'architecture range les lignes dans `analysis`, et la déduction a besoin de trois extractions à la fois : gares, trains, lignes de Navigator. L'extracteur de trains relève l'horaire tel quel. Conséquence sur D-47 : les lignes se relisent désormais dans les horaires, toujours disponibles, donc les préserver en bloc figerait une desserte périmée. Seul ce que Navigator apporte est reporté. Vérifié par mutation : sans le report, le réimport sans Navigator signale des changements, ce que le test interdit désormais. |
+| D-61 | 23/12/2026 | **Le temps d'arrêt est converti en ticks à la lecture, et une unité inconnue fait échouer l'import.** | `create:delay` porte une valeur et une unité : relevé sur les deux maps, 295 délais en secondes (unité 1) et 83 en minutes (unité 2). Convertir au hasard une unité inconnue fausserait tous les temps d'arrêt d'une ligne sans le dire, la même famille de défaut que D-18 et D-23. |
+
 
 ---
 
@@ -157,6 +165,7 @@ Aucune décision prise à ce stade. Engagent ce lot : **D-04**, **D-05** et les 
 | E-13 | **Une septième fonctionnalité, le point d'entrée (F7), absente du plan et des issues.** Le lot 1 a laissé l'import et l'export injouables hors des tests (P-05), et a exclu l'écran des conflits « au profit du lot 2 », que le plan ne cite pas. Sans F7, quatre recettes reportées restent injouables et F6 n'a rien à afficher. | ✅ **Validé** le 23/12/2026 |
 | E-14 | **La vitesse maximale d'un train n'existe pas dans la sauvegarde**, alors que le plan la liste parmi les données lues et en fait la base de l'estimation de repli (D-21 du lot 1). `Speed`, `TargetSpeed` et `Throttle` sont des instantanés. **Proposition** : ne pas inventer de valeur. La vitesse est **saisie** par train ou par composition, l'estimation s'affiche « non estimable » tant qu'elle manque, et la mesure de Navigator reste prioritaire. Alternative : une vitesse par défaut documentée, au risque qu'elle passe pour une mesure. | ⏳ **À valider** |
 | E-15 | **L'export JSON du modèle, annoncé au livrable du lot 1, perd sa raison d'être** (P-06) : il devait vérifier l'extraction en l'absence d'interface. **Proposition** : ne pas l'écrire et retirer la mention du plan, l'écran d'accueil de F7 et les vues de F6 remplissant ce rôle. Alternative : un export de diagnostic derrière un drapeau de ligne de commande. | ⏳ **À valider** |
+| E-16 | **Un train peut desservir plusieurs lignes**, une par section de son horaire : nouvelle table `extrait_train_line`, absente du schéma du lot 0. Mesuré au démarrage de F1 : 2 horaires de Midway portent deux lignes chacun. | ✅ **Validé** le 23/12/2026 — appliqué (D-56) |
 
 ---
 
@@ -174,15 +183,15 @@ plutôt que les relevés du lot 0, puis sur `Midway`.
 
 | # | Issue | Cas de test | Attendu | F | État |
 | --- | --- | --- | --- | --- | --- |
-| R-09 | R-09 | Lignes actives relevées sur `Midway` | 10 UUID conformes au relevé figé | F1 | ⬜ |
-| R-10 | R-10 | Déduction d'une ligne sur `Elderland`, sans Navigator | Origine « horaires Create », 2 arrêts et 1 point de passage | F1 | ⬜ |
-| R-11 | R-11 | Point de passage d'`Elderland` | `railways:waypoint_destination` lu comme point de passage sur le couple (ligne, station) | F1 | ⬜ |
-| R-33 | — | Trains non rattachés | 3 sur `Elderland`, 8 sur `Midway`, signalés au niveau info | F1 | ⬜ |
-| R-34 | R-19 | `TrainLines` sur `Midway` | 10 lignes nommées et colorées, UUID identiques à ceux de `travel_section` | F2 | ⬜ |
-| R-35 | R-20 | Conversion des couleurs | `-65536` donne `#FF0000` | F2 | 🟡 couvert par le lot 1 (PR #25), à confirmer |
-| R-36 | R-21 | `TrainLines` sur `Elderland` | 0 ligne sans erreur ; la ligne déduite garde l'origine « horaires Create » | F2 | ⬜ |
-| R-37 | R-22 | Statut des lignes de `Midway` | 10 actives, 2 historiques (`107d1a27`, `8c7e99e8`) | F2 | ⬜ |
-| R-38 | R-23 | Catégories | Les 2 catégories rattachées aux lignes par `travel_section` | F2 | ⬜ |
+| R-09 | R-09 | Lignes actives relevées sur `Midway` | 10 UUID conformes au relevé figé | F1 | 🟡 23/12 — couvert par les tests : `TestMidwayLinesAndStatus` |
+| R-10 | R-10 | Déduction d'une ligne sur `Elderland`, sans Navigator | Origine « horaires Create », 2 arrêts et 1 point de passage | F1 | 🟡 23/12 — couvert par les tests : `TestElderlandLineIsDeducedFromItsSchedule` |
+| R-11 | R-11 | Point de passage d'`Elderland` | `railways:waypoint_destination` lu comme point de passage sur le couple (ligne, station) | F1 | 🟡 23/12 — couvert par les tests : `TestElderlandScheduleHasItsWaypoint`, `TestElderlandLineIsDeducedFromItsSchedule` |
+| R-33 | — | Trains non rattachés | 2 sur `Elderland`, 8 sur `Midway` : les trains sans horaire. Le troisième train d'`Elderland` est rattaché à sa ligne déduite. Le signalement au niveau info est affiché en F6 | F1 | 🟡 23/12 — couvert par les tests : `TestUnattachedTrainsAndCategories` (décompte) |
+| R-34 | R-19 | `TrainLines` sur `Midway` | 10 lignes nommées et colorées, UUID identiques à ceux de `travel_section` | F1 | 🟡 23/12 — couvert par les tests : `TestMidwayLinesAndStatus` |
+| R-35 | R-20 | Conversion des couleurs | `-65536` donne `#FF0000` | F1 | 🟡 couvert par le lot 1 (PR #25), à confirmer |
+| R-36 | R-21 | `TrainLines` sur `Elderland` | 0 ligne sans erreur ; la ligne déduite garde l'origine « horaires Create » | F1 | 🟡 23/12 — couvert par les tests : `TestElderlandLineIsDeducedFromItsSchedule` |
+| R-37 | R-22 | Statut des lignes de `Midway` | 10 actives, 2 historiques (`107d1a27`, `8c7e99e8`) | F1 | 🟡 23/12 — couvert par les tests : `TestMidwayLinesAndStatus` |
+| R-38 | R-23 | Catégories | Les 2 catégories rattachées aux lignes par `travel_section` | F1 | 🟡 23/12 — couvert par les tests : `TestUnattachedTrainsAndCategories` : DeltaSub sur 8 lignes, UTN sur 2 |
 | R-39 | R-24 | Places sur `Elderland` | 98 places, sièges Create seuls | F3 | ⬜ |
 | R-40 | R-25 | Places sur `Midway` | Total conforme au relevé figé, banquettes Interiors comprises, écart entre sources tranché (P-12) | F3 | ⬜ |
 | R-41 | R-26 | Rôles sur `Midway` | Chaque wagon a un rôle ; commandes sans place → locomotive, commandes et places → voiture pilote | F3 | ⬜ |
@@ -223,9 +232,9 @@ du lot 0, et les tests des paquets du lot 1.
 
 | | Point | À trancher |
 | --- | --- | --- |
-| P-08 | **Identifiant d'une ligne déduite sur une map sans Navigator.** `travel_section` porte l'UUID d'une ligne Navigator. Sur `Elderland`, aucune instruction ne porte d'UUID : il faut en fabriquer un, **stable d'un import à l'autre** pour que la saisie reste rattachée. Candidats : empreinte de la suite des destinations (casse au moindre ajout d'arrêt) ; UUID du train porteur de l'horaire (casse à la suppression du train). | Au démarrage de F1. |
-| P-09 | **Plusieurs trains sur une ligne.** 30 horaires pour 10 lignes sur `Midway` : les trains d'une ligne ont-ils le même horaire ? La réponse décide d'où vient la desserte d'une ligne quand ses trains divergent. | À mesurer au démarrage de F1. |
-| P-10 | **Fusion de F2 dans F1.** Ce qui reste de F2 (catégorie, fusion des sources) tient en peu de code. | Au démarrage de F1. |
+| P-08 | ~~**Identifiant d'une ligne déduite sur une map sans Navigator.**~~ `travel_section` porte l'UUID d'une ligne Navigator. Sur `Elderland`, aucune instruction ne porte d'UUID : il faut en fabriquer un, **stable d'un import à l'autre** pour que la saisie reste rattachée. Candidats : empreinte de la suite des destinations (casse au moindre ajout d'arrêt) ; UUID du train porteur de l'horaire (casse à la suppression du train). | ✅ **Tranché le 23/12/2026 par Tristan** : empreinte de la desserte (D-55). |
+| P-09 | ~~**Plusieurs trains sur une ligne.**~~ 30 horaires pour 10 lignes sur `Midway` : les trains d'une ligne ont-ils le même horaire ? La réponse décide d'où vient la desserte d'une ligne quand ses trains divergent. | ✅ **Mesuré le 23/12/2026** : un seul horaire par ligne, tous trains confondus (D-54). |
+| P-10 | ~~**Fusion de F2 dans F1.**~~ Ce qui reste de F2 (catégorie, fusion des sources) tient en peu de code. | ✅ **Tranché le 23/12/2026 par Tristan** : fondue (D-57). |
 | P-11 | **R-12 ter : lot 2 ou lot 3 ?** Le lot 0 l'assigne au lot 3, mais il porte sur la signature des compositions produite en F4. Question n° 2 de l'issue #13. | Au démarrage de F4. |
 | P-12 | **Source des places sur `Midway`** : la liste `Seats` (3 217) ou les blocs-sièges (3 319), 102 d'écart. Position par défaut de l'issue #16 : `Seats` fait foi. Faut-il signaler l'écart ? Question n° 1 de l'issue #13. | Au démarrage de F3. |
 | P-13 | **Champ des commandes de conduite.** Le lot 1 lit `has_controls` sur `Carriages[].FrontConductor` / `BackConductor` (35 wagons à 1 sur `Midway`, D-21). L'issue #16 relève `Entity/Contraption/FrontControls` / `BackControls` sur **40 et 38 wagons**, et 78 blocs `create:controls` dans les palettes. Les deux champs ne disent donc pas la même chose : un conducteur présent n'est pas un poste de conduite. Le rôle « locomotive » ou « voiture pilote » se lit sur les commandes. | À mesurer au démarrage de F3. |

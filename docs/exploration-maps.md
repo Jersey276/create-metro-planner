@@ -866,3 +866,46 @@ Cas qui fonde le choix de régler l'orchestrateur sur les fichiers et non sur
 l'état du mod : sur Elderland, Navigator vaut « déclaré » parce que
 `global_settings` ne porte aucune ligne, alors que `train_data` contient **3
 arrêts mesurés et 1 service**. Se fier à l'état du mod les perdait.
+
+### 11.12 Horaires et sections (lot 2, F1)
+
+Relevé le 23/12/2026 sur l'extrait figé, au démarrage de F1.
+
+| Mesure | Elderland | Midway |
+| --- | --- | --- |
+| Trains avec horaire | 1 sur 3 | 30 sur 38 |
+| Horaires cycliques | 1 | 30 |
+| Sections (`travel_section`) | 0 | 68, pour 10 lignes |
+| Horaires distincts par ligne | — | **1**, jusqu'à 9 trains sur la ligne A |
+| Horaires portant deux lignes | — | 2 (la F et le tram, dédoublés par sens) |
+| `IncludePreviousStation` à 1 | — | 41 sections sur 68 |
+| `Usable` à 0 | — | 8 sections, dont celle de « C-reverse » |
+| Destinations | 3, dont 1 point de passage | 376 |
+| Destinations sans gare au nom exact | 0 | 0, et aucun joker |
+
+Les trains sans horaire sont exactement les trains non rattachés : 2 sur Elderland,
+8 sur Midway.
+
+**Les sections ne commencent pas l'horaire.** La ligne A ouvre sur 7 arrêts avant sa
+première section ; la D sur 4. Un horaire étant cyclique, ces arrêts appartiennent à
+la dernière section, que le train termine avant de reprendre au début.
+
+**Temps d'arrêt.** `create:delay` porte `Value` et `TimeUnit`, ordinal de
+l'énumération de Create : 0 ticks, 1 secondes, 2 minutes. Sur les deux maps : 295
+délais en secondes (256 de 30 s, 39 de 20 s) et 83 en minutes (42 d'une minute, 41
+de deux). Les délais en minutes tombent aux terminus.
+
+**Noms de gare en double.** Midway compte 113 gares pour 91 noms : 9 noms désignent
+plusieurs quais, et 7 d'entre eux sont cités par un horaire. Le graphe du train
+départage une partie des cas ; restent **8 arrêts** dont les deux quais homonymes
+sont sur le même graphe — « Kalington - platform D », « Congress Palace »… Create y
+envoie le train vers le quai libre.
+
+**Catégories.** `TrainCategories` porte deux entrées, `DeltaSub` et `UTN`, chacune
+avec `Name` et `Color`. Chaque ligne n'en cite qu'une : DeltaSub pour 8 lignes, UTN
+pour les deux lignes de tram.
+
+**Desserte résultante**, après découpage : A 15 arrêts, C 14, B 12, D 10, E 10, G 4,
+« F - Horacio Mall » 5, « F - C.C. Hospital » 4, « Green Line - Eng » 4,
+« Green Line - Park C » 2 ; 80 arrêts au total. Les deux F comptent chacune leur
+gare de départ, revendiquée par `IncludePreviousStation`.

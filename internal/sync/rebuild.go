@@ -12,6 +12,11 @@ import (
 // L'appelant fournit la transaction : la reconstruction n'est qu'une étape d'un
 // import, qui doit réussir ou échouer d'un bloc avec le rapport qui l'accompagne.
 func rebuildExtracted(tx *sql.Tx, w *model.World) error {
+	if w.WasSkipped(model.ModNavigator) {
+		if err := carryLines(tx, w); err != nil {
+			return err
+		}
+	}
 	keep := preserved(w)
 	if err := stashCascaded(tx, keep); err != nil {
 		return err
@@ -76,6 +81,7 @@ var fillers = []filler{
 	{"extrait_line_stop", fillLineStops},
 	{"extrait_train", fillTrains},
 	{"extrait_carriage", fillCarriages},
+	{"extrait_train_line", fillTrainLines},
 	{"extrait_measured_time", fillMeasured},
 	{"extrait_train_service", fillServices},
 }
@@ -401,4 +407,64 @@ func restoreCascaded(tx *sql.Tx, keep map[string]bool) error {
 		}
 	}
 	return nil
+}
+
+func fillTrainLines(tx *sql.Tx, w *model.World) error {
+	type row struct{ train, line string }
+	var rows []row
+	for _, t := range w.Trains {
+		for _, l := range t.LineUUIDs {
+			rows = append(rows, row{train: t.UUID, line: l})
+		}
+	}
+	return insertEach(tx, "lignes des trains",
+		`INSERT INTO extrait_train_line (train_uuid, line_uuid) VALUES (?, ?)`,
+		len(rows), func(i int) []any { return []any{rows[i].train, rows[i].line} })
+}
+
+// carryLines keeps what only Navigator knows about the lines, when it did not run.
+//
+// Les lignes et leur desserte se relisent dans les horaires, mais leur nom, leur
+// couleur, leur catégorie et les lignes historiques ne viennent que des fichiers
+// de Navigator. Sans ce report, un fichier Navigator déplacé effacerait les noms
+// et ferait disparaître les lignes historiques, qui existent toujours en jeu.
+func carryLines(tx *sql.Tx, w *model.World) error {
+	rows, err := tx.Query(
+		`SELECT uuid, status, raw_name, raw_color, category FROM extrait_line
+		 WHERE origin = 'navigator'`)
+	if err != nil {
+		return fmt.Errorf("report des lignes Navigator : %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	known := make(map[string]int, len(w.Lines))
+	for i, l := range w.Lines {
+		known[l.UUID] = i
+	}
+	for rows.Next() {
+		var uuid, status string
+		var name, color, category sql.NullString
+		if err := rows.Scan(&uuid, &status, &name, &color, &category); err != nil {
+			return fmt.Errorf("report des lignes Navigator : %w", err)
+		}
+		i, ok := known[uuid]
+		if !ok {
+			w.Lines = append(w.Lines, model.Line{
+				UUID: uuid, Origin: model.OriginNavigator, Status: model.LineStatus(status),
+				RawName: name.String, RawColor: color.String, Category: category.String,
+			})
+			continue
+		}
+		l := &w.Lines[i]
+		if l.RawName == "" {
+			l.RawName = name.String
+		}
+		if l.RawColor == "" {
+			l.RawColor = color.String
+		}
+		if l.Category == "" {
+			l.Category = category.String
+		}
+	}
+	return rows.Err()
 }

@@ -304,6 +304,18 @@ CREATE TABLE extrait_carriage (
     PRIMARY KEY (train_uuid, position)
 ) STRICT;
 
+-- Rattachement d'un train aux lignes que dessert son horaire, une par section
+-- travel_section. Un horaire peut en desservir plusieurs (ligne à fourche, ou
+-- deux sens portés par deux lignes) ; extrait_train.line_uuid n'est renseigné
+-- que s'il n'y en a qu'une.
+CREATE TABLE extrait_train_line (
+    train_uuid  TEXT NOT NULL REFERENCES extrait_train(uuid) ON DELETE CASCADE,
+    line_uuid   TEXT NOT NULL REFERENCES extrait_line(uuid) ON DELETE CASCADE,
+    PRIMARY KEY (train_uuid, line_uuid)
+) STRICT;
+
+CREATE INDEX idx_train_line_line ON extrait_train_line(line_uuid);
+
 -- Compositions : regroupement automatique des trains de même structure, sans
 -- catalogue à remplir (plan, lot 2). signature est la clé de regroupement.
 CREATE TABLE extrait_composition (

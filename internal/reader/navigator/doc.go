@@ -8,8 +8,9 @@
 //
 // Deux pièges pour l'appelant :
 //
-//   - Line.Category reste vide. Le rattachement d'une catégorie à une ligne n'est
-//     pas dérivable de ces fichiers : DepartureLog l'indexe par GARE.
+//   - Line.Category reste vide, et seul le NOM des catégories est lu
+//     (World.Categories) : le lien avec une ligne passe par les instructions
+//     travel_section des horaires Create, DepartureLog l'indexant par GARE.
 //   - Une ligne Navigator n'a aucune desserte ; elle se lit dans les horaires
 //     Create. Ce paquet pose les lignes sans leurs arrêts.
 //

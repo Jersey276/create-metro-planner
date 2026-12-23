@@ -38,14 +38,19 @@ func TestImportFillsEveryTable(t *testing.T) {
 			"extrait_station": 9, "extrait_track_edge": 531, "extrait_signal": 18,
 			"extrait_signal_block": 61, "extrait_train": 3, "extrait_carriage": 8,
 			"extrait_measured_time": 3, "extrait_train_service": 1,
-			// Navigator n'a aucune ligne sur cette map, d'où zéro groupe.
-			"extrait_station_group": 0, "extrait_line": 0,
+			// Navigator n'a aucune ligne sur cette map, d'où zéro groupe ; la seule
+			// ligne est déduite de l'horaire, sur lequel roule un seul des trois trains.
+			"extrait_station_group": 0, "extrait_line": 1,
+			"extrait_line_stop": 3, "extrait_train_line": 1,
 		}},
 		{"midway", map[string]int{
 			"extrait_mod": 28, "extrait_dimension": 1, "extrait_rail_graph": 22,
 			"extrait_station": 113, "extrait_station_group": 27,
 			"extrait_station_group_member": 82, "extrait_track_edge": 6173,
 			"extrait_signal": 227, "extrait_signal_block": 3334, "extrait_line": 12,
+			// Deux horaires servent chacun deux lignes, d'où 32 rattachements pour 30
+			// trains munis d'un horaire.
+			"extrait_line_stop": 80, "extrait_train_line": 32,
 			"extrait_train": 38, "extrait_carriage": 207,
 			"extrait_measured_time": 376, "extrait_train_service": 30,
 		}},
@@ -65,10 +70,8 @@ func TestImportFillsEveryTable(t *testing.T) {
 	}
 }
 
-// Trois tables restent vides à l'issue du lot 1, chacune pour une raison
-// tranchée : pas de points nommés dans les deux maps (écart E-09), pas de
-// compositions avant le lot 2, et un parcours de ligne qui vit dans les horaires
-// Create (écart E-04, lot 2). Le test les nomme pour qu'un futur remplissage
+// Deux tables restent vides, chacune pour une raison tranchée : pas de points
+// nommés dans les deux maps (écart E-09), pas de compositions avant F4 du lot 2. Le test les nomme pour qu'un futur remplissage
 // soit un choix et non un effet de bord.
 func TestTablesDeferredToLaterBatchesStayEmpty(t *testing.T) {
 	db := newProject(t)
@@ -76,7 +79,7 @@ func TestTablesDeferredToLaterBatchesStayEmpty(t *testing.T) {
 		t.Fatalf("Import : %v", err)
 	}
 	for _, table := range []string{
-		"extrait_track_point", "extrait_composition", "extrait_line_stop",
+		"extrait_track_point", "extrait_composition",
 	} {
 		if got := rowCount(t, db, table); got != 0 {
 			t.Errorf("%s : %d lignes, attendu 0 — si c'est voulu, la décision "+
@@ -337,18 +340,19 @@ func TestCarriageCountMatchesTheCarriageRows(t *testing.T) {
 	}
 }
 
-// Les deux maps de test n'ont aucun arrêt de ligne (écart E-04) : seul un monde
-// construit à la main éprouve leur écriture, et notamment un arrêt dont la gare
-// est introuvable — le cas que le schéma veut conserver plutôt que perdre.
+// Un monde construit à la main éprouve un cas qu'aucune des deux maps ne porte :
+// un arrêt dont la gare est introuvable, que le schéma veut conserver plutôt que
+// perdre.
 func TestLineStopsAreWritten(t *testing.T) {
 	db := newProject(t)
+	dwell := int64(60)
 	w := &model.World{
 		Lines: []model.Line{{
 			UUID:   "ligne-1",
 			Origin: model.OriginNavigator,
 			Status: model.StatusActive,
 			Stops: []model.LineStop{
-				{Seq: 0, Destination: "Gare du Nord", DwellTicks: 60, ScheduleIndex: 0},
+				{Seq: 0, Destination: "Gare du Nord", DwellTicks: &dwell, ScheduleIndex: 0},
 				{Seq: 1, Destination: "Terminus", IsWaypoint: true, ScheduleIndex: 3},
 			},
 		}},
@@ -368,10 +372,11 @@ func TestLineStopsAreWritten(t *testing.T) {
 
 	var seq, index, waypoint int
 	var station sql.NullString
+	var wayDwell sql.NullInt64
 	if err := db.SQL().QueryRow(
-		`SELECT seq, schedule_index, is_waypoint, station_uuid
+		`SELECT seq, schedule_index, is_waypoint, station_uuid, dwell_ticks
 		   FROM extrait_line_stop WHERE line_uuid = ? ORDER BY seq DESC LIMIT 1`, "ligne-1",
-	).Scan(&seq, &index, &waypoint, &station); err != nil {
+	).Scan(&seq, &index, &waypoint, &station, &wayDwell); err != nil {
 		t.Fatalf("lecture de l'arrêt : %v", err)
 	}
 	if seq != 1 || index != 3 {
@@ -382,6 +387,9 @@ func TestLineStopsAreWritten(t *testing.T) {
 	}
 	if station.Valid {
 		t.Errorf("station_uuid = %q, attendu NULL pour une gare introuvable", station.String)
+	}
+	if wayDwell.Valid {
+		t.Errorf("dwell_ticks = %d sur un point de passage, attendu NULL", wayDwell.Int64)
 	}
 	if got := rowCount(t, db, "extrait_line_stop"); got != 2 {
 		t.Errorf("%d arrêts écrits, attendu 2", got)

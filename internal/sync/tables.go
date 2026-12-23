@@ -30,6 +30,7 @@ var extractedTables = []string{
 	"extrait_composition",
 	"extrait_train",
 	"extrait_carriage",
+	"extrait_train_line",
 	"extrait_measured_time",
 	"extrait_train_service",
 }
@@ -42,11 +43,12 @@ var extractedTables = []string{
 // des données qui existent toujours en jeu. Les tables absentes de cette carte
 // n'ont pas de propriétaire exclusif — elles viennent de create_tracks.dat, dont
 // l'absence fait échouer l'import au lieu de le vider.
+//
+// extrait_line n'y figure pas : ses lignes viennent aussi des horaires Create,
+// toujours relus. Ce que Navigator seul y apporte est reporté par carryLines.
 var tableOwner = map[string]string{
 	"extrait_station_group":        model.ModNavigator,
 	"extrait_station_group_member": model.ModNavigator,
-	"extrait_line":                 model.ModNavigator,
-	"extrait_line_stop":            model.ModNavigator,
 	"extrait_measured_time":        model.ModNavigator,
 	"extrait_train_service":        model.ModNavigator,
 }
