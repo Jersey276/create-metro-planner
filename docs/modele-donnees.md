@@ -135,6 +135,16 @@ ne correspond. C'est ce qui permet au lot 2 de signaler l'incohérence (« gare
 introuvable ») au lieu de perdre l'arrêt — et de traiter les destinations sans numéro
 de quai, qui désignent probablement des groupes de gares (lacune L-07).
 
+**Sections et rattachement des trains** (lot 2, F1). Un horaire est découpé en
+sections, chacune ouverte par une instruction `travel_section` qui la rattache à une
+ligne Navigator ; l'horaire étant cyclique, les arrêts qui précèdent la première
+section appartiennent à la dernière. Un horaire peut donc desservir **plusieurs
+lignes** — deux sens portés par deux lignes, ou une ligne à fourche —, d'où la table
+`extrait_train_line`, qui rattache un train à chacune ; `extrait_train.line_uuid`
+n'est renseigné que s'il n'y en a qu'une. Un horaire sans aucune section, cas d'une
+map sans Navigator, devient une ligne d'origine `schedule`, identifiée par
+l'empreinte de sa desserte : deux trains au même horaire n'en font qu'une.
+
 ### 2.3 Trains, wagons, compositions
 
 `extrait_train` et `extrait_carriage` suivent les champs relevés en F1. Deux

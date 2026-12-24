@@ -18,6 +18,7 @@ type World struct {
 	Signals      []Signal
 	SignalBlocks []SignalBlock
 	Lines        []Line
+	Categories   []LineCategory
 	Trains       []Train
 	// Vides sans Navigator, auquel cas les durées sont estimées depuis la
 	// longueur des voies.

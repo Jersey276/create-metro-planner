@@ -15,8 +15,6 @@ import (
 // TrainLines porte les lignes en service, tandis que DepartureLog cite par gare
 // des UUID que TrainLines ne déclare plus — des lignes supprimées en jeu. Les
 // effacer rendrait orphelines les données saisies qui les référencent.
-//
-// Stops et Category restent vides : voir le doc.go du paquet.
 func parseLines(settings, trainData nbt.Compound) ([]model.Line, error) {
 	declared, err := nbt.GetCompound(settings, keyTrainLines)
 	if err != nil {
@@ -113,4 +111,24 @@ func hexColor(c int64) string {
 		return ""
 	}
 	return fmt.Sprintf("#%06X", uint32(c)&0xFFFFFF)
+}
+
+// parseCategories reads TrainCategories, whose names the lines refer to.
+func parseCategories(settings nbt.Compound) ([]model.LineCategory, error) {
+	declared, err := nbt.GetCompound(settings, keyCategories)
+	if err != nil {
+		if errors.Is(err, nbt.ErrFieldMissing) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("navigator: %s : %w", keyCategories, err)
+	}
+	out := make([]model.LineCategory, 0, len(declared))
+	for _, uuid := range sortedKeys(declared) {
+		c, err := nbt.GetCompound(declared, uuid)
+		if err != nil {
+			return nil, fmt.Errorf("navigator: %s/%s : %w", keyCategories, uuid, err)
+		}
+		out = append(out, model.LineCategory{UUID: uuid, Name: nbt.GetStringOr(c, "", "Name")})
+	}
+	return out, nil
 }

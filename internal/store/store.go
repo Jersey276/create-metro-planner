@@ -26,7 +26,7 @@ var schemaSQL string
 // existant : ajout d'une table, d'une colonne NOT NULL, changement de contrainte.
 // La PROCÉDURE de migration reste à écrire ; cette constante en est
 // le préalable, puisqu'elle seule dit de quelle version on part.
-const SchemaVersion = 1
+const SchemaVersion = 2
 
 // Schema returns the SQL that builds an empty project file.
 //

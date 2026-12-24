@@ -83,15 +83,17 @@ func TestASkippedExtractorKeepsItsTables(t *testing.T) {
 				table, got, before[table])
 		}
 	}
-	// Rien ne doit être signalé supprimé : rien ne l'a été.
-	var removed int
+	// Rien ne doit être signalé, ni supprimé ni modifié : les lignes se relisent
+	// dans les horaires, mais leur nom, leur couleur et les lignes historiques ne
+	// viennent que de Navigator, et doivent être reportés.
+	var changes int
 	if err := db.SQL().QueryRow(
-		`SELECT count(*) FROM sync_change WHERE import_id = ? AND change_type = 'removed'`,
-		res.ImportID).Scan(&removed); err != nil {
+		`SELECT count(*) FROM sync_change WHERE import_id = ?`,
+		res.ImportID).Scan(&changes); err != nil {
 		t.Fatalf("comptage : %v", err)
 	}
-	if removed != 0 {
-		t.Errorf("%d entités signalées supprimées alors que l'extracteur n'a pas tourné", removed)
+	if changes != 0 {
+		t.Errorf("%d changements signalés alors que seul l'extracteur a manqué", changes)
 	}
 	if got := rowCount(t, db, "sync_conflict"); got != 0 {
 		t.Errorf("%d conflits levés par un extracteur sauté", got)

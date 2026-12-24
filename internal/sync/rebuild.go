@@ -76,6 +76,7 @@ var fillers = []filler{
 	{"extrait_line_stop", fillLineStops},
 	{"extrait_train", fillTrains},
 	{"extrait_carriage", fillCarriages},
+	{"extrait_train_line", fillTrainLines},
 	{"extrait_measured_time", fillMeasured},
 	{"extrait_train_service", fillServices},
 }
@@ -297,7 +298,7 @@ func fillTrains(tx *sql.Tx, w *model.World) error {
 		len(w.Trains), func(i int) []any {
 			t := w.Trains[i]
 			return []any{
-				t.UUID, nullString(t.Name), nullString(t.GraphUUID), nullString(t.LineUUID),
+				t.UUID, nullString(t.Name), nullString(t.GraphUUID), soleLine(t.LineUUIDs),
 				len(t.Carriages), nullFloat(t.Length), nullFloat(t.CarriageSpacing),
 				nullFloat(t.MaxSpeed),
 				t.Backwards, t.DoubleEnded, t.IsHandcar, t.AutoDriven, t.Electric,
@@ -401,4 +402,28 @@ func restoreCascaded(tx *sql.Tx, keep map[string]bool) error {
 		}
 	}
 	return nil
+}
+
+func fillTrainLines(tx *sql.Tx, w *model.World) error {
+	type row struct{ train, line string }
+	var rows []row
+	for _, t := range w.Trains {
+		for _, l := range t.LineUUIDs {
+			rows = append(rows, row{train: t.UUID, line: l})
+		}
+	}
+	return insertEach(tx, "lignes des trains",
+		`INSERT INTO extrait_train_line (train_uuid, line_uuid) VALUES (?, ?)`,
+		len(rows), func(i int) []any { return []any{rows[i].train, rows[i].line} })
+}
+
+// soleLine is the train's line when it serves exactly one, NULL otherwise.
+//
+// extrait_train.line_uuid ne peut porter qu'une ligne ; un train qui en dessert
+// plusieurs n'est rattaché que par extrait_train_line.
+func soleLine(lines []string) any {
+	if len(lines) != 1 {
+		return nil
+	}
+	return lines[0]
 }

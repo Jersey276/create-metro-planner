@@ -253,6 +253,11 @@ func TestFallbackAccessors(t *testing.T) {
 	if v := GetUUIDOr(Compound{"court": []int32{1, 2}}, "", "court"); v != "" {
 		t.Errorf("GetUUIDOr(tableau court) = %q, attendu le repli vide", v)
 	}
+	// L'UUID nul veut dire « aucun » : le rendre tel quel créerait un rattachement
+	// vers un identifiant que rien ne porte.
+	if v := GetUUIDOr(Compound{"nul": []int32{0, 0, 0, 0}}, "", "nul"); v != "" {
+		t.Errorf("GetUUIDOr(UUID nul) = %q, attendu le repli vide", v)
+	}
 
 	// Une liste absente se parcourt comme une liste vide, pas comme nil : les
 	// sauvegardes mélangent les deux pour un même champ.

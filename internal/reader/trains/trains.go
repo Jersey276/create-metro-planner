@@ -74,7 +74,11 @@ func parse(root nbt.Compound, dst *model.World) error {
 		if err != nil {
 			return fmt.Errorf("trains: %s[%d]/Id : %w", keyTrains, i, err)
 		}
-		out = append(out, parseTrain(t, uuid))
+		train := parseTrain(t, uuid)
+		if train.Schedule, err = parseSchedule(t); err != nil {
+			return fmt.Errorf("trains: %s[%d] : %w", keyTrains, i, err)
+		}
+		out = append(out, train)
 	}
 
 	dst.Trains = append(dst.Trains, out...)

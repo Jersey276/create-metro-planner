@@ -1,7 +1,9 @@
 // Package trains extracts Create trains and their carriages.
 //
 // Les trains vivent dans le même create_tracks.dat que les voies, sous la clé
-// Trains.
+// Trains. Leur horaire est relevé tel quel, entrée par entrée : en déduire les
+// lignes est le travail d'analysis.DeriveLines, qui a besoin des gares et des
+// lignes de Navigator.
 //
 // # Hors périmètre : la capacité
 //

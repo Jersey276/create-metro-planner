@@ -19,6 +19,7 @@ const (
 	keyTrains      = "Trains"
 	keyStationTags = "StationTags"
 	keyTrainLines  = "TrainLines"
+	keyCategories  = "TrainCategories"
 	keyStationData = "StationData"
 	keyDepartures  = "DepartureLog"
 )
@@ -80,6 +81,10 @@ func parse(settings, trainData nbt.Compound, dst *model.World) error {
 	if err != nil {
 		return err
 	}
+	categories, err := parseCategories(settings)
+	if err != nil {
+		return err
+	}
 	measured, services, err := parseMeasured(trainData)
 	if err != nil {
 		return err
@@ -87,6 +92,7 @@ func parse(settings, trainData nbt.Compound, dst *model.World) error {
 
 	dst.Groups = append(dst.Groups, groups...)
 	dst.Lines = append(dst.Lines, lines...)
+	dst.Categories = append(dst.Categories, categories...)
 	dst.Measured = append(dst.Measured, measured...)
 	dst.Services = append(dst.Services, services...)
 	return nil
