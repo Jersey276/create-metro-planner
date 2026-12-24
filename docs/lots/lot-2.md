@@ -220,6 +220,9 @@ plutôt que les relevés du lot 0, puis sur `Midway`.
 | R-12 quinquies | — | Réimport d'un YAML erroné, **à la main** | Rejet avec l'emplacement de l'erreur | F7 | ⬜ |
 | R-28 | — | Aller-retour YAML sur `Midway` après casse volontaire | Ligne et colonne des erreurs ; fichier corrigé revenu à l'identique | F7 | ⬜ |
 | R-58 | — | Trancher un conflit `pending` depuis l'interface | Le choix est enregistré, le conflit n'est pas réinscrit à l'import suivant (D-46) | F7 | ⬜ |
+| R-59 | — | Groupes de gares de `Midway` | Chaque membre est relié à **tous** les quais de son nom : Kalington compte ses 7 quais, dont les deux blocs de « platform D » et de « platform E » | F8 | ⬜ |
+| R-60 | — | Membre de groupe sans quai correspondant | Conservé avec son nom et `station_uuid` nul, sans faire échouer l'import | F8 | ⬜ |
+| R-61 | — | Réimport sans Navigator | Les rattachements du dernier import sont conservés (D-47) | F8 | ⬜ |
 | R-07 | — | Horodatage des fichiers des deux maps avant et après import complet | **Identique** | toutes | ⬜ |
 
 R-07, recette de la règle de lecture seule, se rejoue à chaque fin de lot.
