@@ -88,7 +88,7 @@ Ce lot lit la sauvegarde sans la modifier et construit le fichier projet sur leq
 - Chaque import produit un rapport de changements : ajouts, modifications, suppressions.
 - Un changement qui touche une donnée saisie (gare détruite, renommée, parcours modifié) devient un conflit à résoudre : garder, rattacher ailleurs ou supprimer.
 
-**Livrable** : un import fonctionnel des deux maps, avec export JSON du modèle pour vérification.
+**Livrable** : un import fonctionnel des deux maps. L’export JSON du modèle prévu pour vérification est abandonné, l’interface en tenant lieu (écart E-15 du lot 2, validé le 24/12/2026).
 
 ## Lot 2 : Lignes, horaires et trains
 
@@ -104,12 +104,12 @@ C'est le lot prioritaire : il donne une vue claire de chaque ligne, de ses horai
 - **Nom et couleur d'une ligne sont lus de Navigator quand il les porte**, et saisis par le joueur sinon : `TrainLines` donne `Name` et `Color` par UUID de ligne — les 10 lignes de Midway en ont — mais ne contient rien pour une ligne déduite des horaires Create ou saisie à la main. Dans tous les cas, le rattachement se fait à l'identifiant de la ligne.
 - Chaque ligne distingue ses **arrêts** (avec temps d'arrêt) et ses **points de passage** (traversés sans arrêt). Un point de passage se lit sur l'`Id` de l'instruction d'horaire : `railways:waypoint_destination` (Steam 'n' Rails) au lieu de `create:destination`, sans condition `create:delay`. Dans le graphe, c'est une `create:station` ordinaire : l'attribut porte donc sur le couple (ligne, station), pas sur la station seule. Steam 'n' Rails est nécessaire pour qu'un point de passage existe. Relevé le 14/12/2026.
 - Horaires affichés par ligne et par gare.
-- Temps de parcours **mesurés** par Navigator quand ils existent (`Dwell`, `Leg`, `TotalDuration`), estimés à partir de la longueur des voies et de la vitesse des trains en repli.
+- Temps de parcours **mesurés** par Navigator quand ils existent (`Dwell`, `Leg`, `TotalDuration`), estimés à partir de la longueur des voies et de la vitesse des trains en repli. La vitesse maximale est absente de la sauvegarde : elle est saisie, et l’estimation est « non estimable » tant qu’elle manque (écart E-14 du lot 2, validé le 24/12/2026).
 - Détection des incohérences : gare introuvable, horaire qui boucle mal, etc.
 
 **Trains**
 
-- Données lues par train : nom, nombre de wagons, longueur, écartement, vitesse maximale, places, capacité de fret, électrique ou non (pantographe ou patin), conduite automatique (blaze burner).
+- Données lues par train : nom, nombre de wagons, longueur, écartement, vitesse maximale (saisie, voir ci-dessus), places, capacité de fret, électrique ou non (pantographe ou patin), conduite automatique (blaze burner).
 - Rôle de chaque wagon, déduit automatiquement et corrigeable à la main :
 
 | Rôle | Critère | Capacité comptée |
