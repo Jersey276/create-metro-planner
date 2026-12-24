@@ -1,6 +1,6 @@
 # Lot 2 : Lignes, horaires et trains
 
-Statut : **préparé, non démarré** · Préparé le 23/12/2026
+Statut : **en cours** (1 fonctionnalité sur 7, F2 étant fondue dans F1) · Préparé le 23/12/2026 · Démarré le 23/12/2026
 Branche : `lot/2-lignes-horaires-trains`
 Issue de lot : [#13](https://github.com/Jersey276/create-metro-planner/issues/13)
 
@@ -52,7 +52,7 @@ d'entrée, est ajoutée par l'écart E-13.
 
 | # | Fonctionnalité | Issue | Dépend de | État |
 | --- | --- | --- | --- | --- |
-| F1 | Lignes et desserte depuis les horaires Create | [#14](https://github.com/Jersey276/create-metro-planner/issues/14) | lot 1 | 🔵 **en cours** depuis le 23/12, branche `feat/2-lignes-horaires` · F2 fondue dedans (D-57) |
+| F1 | Lignes et desserte depuis les horaires Create | [#14](https://github.com/Jersey276/create-metro-planner/issues/14) | lot 1 | ✅ **livrée** — [PR #32](https://github.com/Jersey276/create-metro-planner/pull/32) fusionnée le 24/12 · F2 fondue dedans (D-57) |
 | F2 | Nom, couleur et statut des lignes via Navigator | [#15](https://github.com/Jersey276/create-metro-planner/issues/15) | F1 | ➡️ **fondue dans F1** (D-57) |
 | F3 | Capacité des wagons et rôles | [#16](https://github.com/Jersey276/create-metro-planner/issues/16) | lot 1 | ⬜ |
 | F4 | Compositions, noms et livrées | [#17](https://github.com/Jersey276/create-metro-planner/issues/17) | F3 | ⬜ |
