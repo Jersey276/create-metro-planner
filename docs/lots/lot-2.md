@@ -186,15 +186,15 @@ plutôt que les relevés du lot 0, puis sur `Midway`.
 
 | # | Issue | Cas de test | Attendu | F | État |
 | --- | --- | --- | --- | --- | --- |
-| R-09 | R-09 | Lignes actives relevées sur `Midway` | 10 UUID conformes au relevé figé | F1 | 🟡 23/12 — couvert par les tests : `TestMidwayLinesAndStatus` |
-| R-10 | R-10 | Déduction d'une ligne sur `Elderland`, sans Navigator | Origine « horaires Create », 2 arrêts et 1 point de passage | F1 | 🟡 23/12 — couvert par les tests : `TestElderlandLineIsDeducedFromItsSchedule` |
-| R-11 | R-11 | Point de passage d'`Elderland` | `railways:waypoint_destination` lu comme point de passage sur le couple (ligne, station) | F1 | 🟡 23/12 — couvert par les tests : `TestElderlandScheduleHasItsWaypoint`, `TestElderlandLineIsDeducedFromItsSchedule` |
-| R-33 | — | Trains non rattachés | 2 sur `Elderland`, 8 sur `Midway` : les trains sans horaire. Le troisième train d'`Elderland` est rattaché à sa ligne déduite. Le signalement au niveau info est affiché en F6 | F1 | 🟡 23/12 — couvert par les tests : `TestUnattachedTrainsAndCategories` (décompte) |
-| R-34 | R-19 | `TrainLines` sur `Midway` | 10 lignes nommées et colorées, UUID identiques à ceux de `travel_section` | F1 | 🟡 23/12 — couvert par les tests : `TestMidwayLinesAndStatus` |
-| R-35 | R-20 | Conversion des couleurs | `-65536` donne `#FF0000` | F1 | 🟡 couvert par le lot 1 (PR #25), à confirmer |
-| R-36 | R-21 | `TrainLines` sur `Elderland` | 0 ligne sans erreur ; la ligne déduite garde l'origine « horaires Create » | F1 | 🟡 23/12 — couvert par les tests : `TestElderlandLineIsDeducedFromItsSchedule` |
-| R-37 | R-22 | Statut des lignes de `Midway` | 10 actives, 2 historiques (`107d1a27`, `8c7e99e8`) | F1 | 🟡 23/12 — couvert par les tests : `TestMidwayLinesAndStatus` |
-| R-38 | R-23 | Catégories | Les 2 catégories rattachées aux lignes par `travel_section` | F1 | 🟡 23/12 — couvert par les tests : `TestUnattachedTrainsAndCategories` : DeltaSub sur 8 lignes, UTN sur 2 |
+| R-09 | R-09 | Lignes actives relevées sur `Midway` | 10 UUID conformes au relevé figé | F1 | ✅ 24/12 — tests : `TestMidwayLinesAndStatus` |
+| R-10 | R-10 | Déduction d'une ligne sur `Elderland`, sans Navigator | Origine « horaires Create », 2 arrêts et 1 point de passage | F1 | ✅ 24/12 — tests : `TestElderlandLineIsDeducedFromItsSchedule` |
+| R-11 | R-11 | Point de passage d'`Elderland` | `railways:waypoint_destination` lu comme point de passage sur le couple (ligne, station) | F1 | ✅ 24/12 — tests : `TestElderlandScheduleHasItsWaypoint`, `TestElderlandLineIsDeducedFromItsSchedule` |
+| R-33 | — | Trains non rattachés | 2 sur `Elderland`, 8 sur `Midway` : les trains sans horaire. Le troisième train d'`Elderland` est rattaché à sa ligne déduite. Le signalement au niveau info est affiché en F6 | F1 | ✅ 24/12 — tests : `TestUnattachedTrainsAndCategories` (décompte ; l’affichage au niveau info est recetté en F6, R-56) |
+| R-34 | R-19 | `TrainLines` sur `Midway` | 10 lignes nommées et colorées, UUID identiques à ceux de `travel_section` | F1 | ✅ 24/12 — tests : `TestMidwayLinesAndStatus` |
+| R-35 | R-20 | Conversion des couleurs | `-65536` donne `#FF0000` | F1 | ✅ 24/12 — test : `TestHexColor` |
+| R-36 | R-21 | `TrainLines` sur `Elderland` | 0 ligne sans erreur ; la ligne déduite garde l'origine « horaires Create » | F1 | ✅ 24/12 — tests : `TestElderlandLineIsDeducedFromItsSchedule` |
+| R-37 | R-22 | Statut des lignes de `Midway` | 10 actives, 2 historiques (`107d1a27`, `8c7e99e8`) | F1 | ✅ 24/12 — tests : `TestMidwayLinesAndStatus` |
+| R-38 | R-23 | Catégories | Les 2 catégories rattachées aux lignes par `travel_section` | F1 | ✅ 24/12 — tests : `TestUnattachedTrainsAndCategories` : DeltaSub sur 8 lignes, UTN sur 2 |
 | R-39 | R-24 | Places sur `Elderland` | 98 places, sièges Create seuls | F3 | ⬜ |
 | R-40 | R-25 | Places sur `Midway` | Total conforme au relevé figé, banquettes Interiors comprises, écart entre sources tranché (P-12) | F3 | ⬜ |
 | R-41 | R-26 | Rôles sur `Midway` | Chaque wagon a un rôle ; commandes sans place → locomotive, commandes et places → voiture pilote | F3 | ⬜ |
