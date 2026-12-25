@@ -150,10 +150,10 @@ func TestARemovedStationIsReported(t *testing.T) {
 	}
 
 	var change string
-	var field sql.NullString
+	var field, old sql.NullString
 	if err := db.SQL().QueryRow(
-		`SELECT change_type, field FROM sync_change WHERE import_id = ? AND entity_uuid = 'fantome'`,
-		res.ImportID).Scan(&change, &field); err != nil {
+		`SELECT change_type, field, old_value FROM sync_change WHERE import_id = ? AND entity_uuid = 'fantome'`,
+		res.ImportID).Scan(&change, &field, &old); err != nil {
 		t.Fatalf("lecture du changement : %v", err)
 	}
 	if change != "removed" {
@@ -161,6 +161,10 @@ func TestARemovedStationIsReported(t *testing.T) {
 	}
 	if field.Valid {
 		t.Errorf("field = %q sur un retrait, attendu NULL", field.String)
+	}
+	// La gare n'est plus en base : son nom ne survit que dans le rapport.
+	if old.String != "Gare fantôme" {
+		t.Errorf("old_value = %q, attendu le nom de la gare retirée", old.String)
 	}
 }
 

@@ -33,20 +33,25 @@ type snapshot map[string]map[string]fields
 // Une table plutôt qu'un champ par type : les trois se lisent, se comparent et
 // se cherchent exactement pareil, et suivre une quatrième entité ne doit pas
 // demander de retoucher quatre endroits.
+//
+// label est recopié dans le rapport pour une entité ajoutée ou retirée : une
+// gare disparue n'est plus en base, et le rapport ne pourrait plus la désigner
+// que par son UUID.
 var tracked = []struct {
 	kind   string
 	query  string
 	fields []string
+	label  string
 }{
 	{entityStation,
 		`SELECT uuid, name, graph_uuid, block_x, block_y, block_z FROM extrait_station`,
-		[]string{"name", "graph_uuid", "block_x", "block_y", "block_z"}},
+		[]string{"name", "graph_uuid", "block_x", "block_y", "block_z"}, "name"},
 	{entityLine,
 		`SELECT uuid, raw_name, raw_color, category, status FROM extrait_line`,
-		[]string{"raw_name", "raw_color", "category", "status"}},
+		[]string{"raw_name", "raw_color", "category", "status"}, "raw_name"},
 	{entityTrain,
 		`SELECT uuid, name, line_uuid, graph_uuid, carriage_count FROM extrait_train`,
-		[]string{"name", "line_uuid", "graph_uuid", "carriage_count"}},
+		[]string{"name", "line_uuid", "graph_uuid", "carriage_count"}, "name"},
 }
 
 // takeSnapshot reads the comparable fields of the tracked entities.
@@ -111,27 +116,27 @@ type change struct {
 func diff(before, after snapshot) []change {
 	var out []change
 	for _, t := range tracked {
-		out = append(out, diffKind(t.kind, before[t.kind], after[t.kind])...)
+		out = append(out, diffKind(t.kind, t.label, before[t.kind], after[t.kind])...)
 	}
 	return out
 }
 
 // diffKind reports what happened to one entity type.
 //
-// Une entité ajoutée ou retirée vaut une ligne sans champ ; une entité modifiée
-// en vaut une PAR CHAMP, parce que le rapport sert à expliquer ce qui a changé
-// et qu'« une gare a bougé » ne le dit pas.
-func diffKind(kind string, before, after map[string]fields) []change {
+// Une entité ajoutée ou retirée vaut une ligne sans champ, son nom en valeur ;
+// une entité modifiée en vaut une PAR CHAMP, parce que le rapport sert à
+// expliquer ce qui a changé et qu'« une gare a bougé » ne le dit pas.
+func diffKind(kind, label string, before, after map[string]fields) []change {
 	var out []change
-	for uuid := range after {
+	for uuid, now := range after {
 		if _, had := before[uuid]; !had {
-			out = append(out, change{entityType: kind, uuid: uuid, changeType: "added"})
+			out = append(out, change{entityType: kind, uuid: uuid, changeType: "added", new: now[label]})
 		}
 	}
 	for uuid, old := range before {
 		now, still := after[uuid]
 		if !still {
-			out = append(out, change{entityType: kind, uuid: uuid, changeType: "removed"})
+			out = append(out, change{entityType: kind, uuid: uuid, changeType: "removed", old: old[label]})
 			continue
 		}
 		for field, was := range old {

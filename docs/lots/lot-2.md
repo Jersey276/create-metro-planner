@@ -58,7 +58,7 @@ d'entrée, est ajoutée par l'écart E-13.
 | F4 | Compositions, noms et livrées | [#17](https://github.com/Jersey276/create-metro-planner/issues/17) | F3 | ⬜ |
 | F5 | Temps de parcours et incohérences | [#18](https://github.com/Jersey276/create-metro-planner/issues/18) | F1 | ⬜ |
 | F6 | Vues des lignes, trains et trafic potentiel | [#19](https://github.com/Jersey276/create-metro-planner/issues/19) | F1 à F5, F7, F8 | ⬜ |
-| F7 | Point d'entrée : import, export YAML, conflits | *brouillon* | lot 1 | ⬜ |
+| F7 | Point d'entrée : import, export YAML, conflits | *brouillon* | lot 1 | 🟡 **en cours** — F7a (accueil, import, rapport) sur `feat/2-point-entree` ; F7b et F7c à suivre (D-66) |
 | F8 | Rattachement des quais aux groupes de gares (E-17) | *à créer* | F1 | ⬜ |
 
 #### Ce qui peut avancer en parallèle
@@ -105,6 +105,14 @@ Ajoutée par E-13. Elle couvre :
   était exclu du lot 1 au profit du lot 2 sans que le plan ne le cite ;
 - un écran d'accueil qui affiche ce que la base contient, et remplace l'export JSON de
   vérification (E-15).
+
+Elle se livre en trois PR (D-66) :
+
+| Étape | Contenu | Recettes |
+| --- | --- | --- |
+| F7a | Dossier de projets, menu du bandeau, choix et vérification d'une sauvegarde, import, rapport de changements, écran d'accueil | R-62 à R-65 |
+| F7b | Export YAML des données saisies et réimport, avec les anomalies et leur emplacement | R-12 quater, R-12 quinquies, R-28 |
+| F7c | Résolution des conflits : garder, rattacher ailleurs, supprimer | R-12 bis, R-58 |
 
 ### 1.4 Reports du lot 1 repris ici
 
@@ -155,6 +163,13 @@ Engagent aussi ce lot : **D-04**, **D-05** et les écarts
 | D-61 | 23/12/2026, **révisée le 23/12/2026** | **Le temps d'arrêt est converti en ticks à la lecture ; un délai illisible laisse l'entrée sans temps d'arrêt et la marque d'une anomalie, sans faire échouer l'import.** | `create:delay` porte une valeur et une unité : relevé sur les deux maps, 295 délais en secondes (unité 1) et 83 en minutes (unité 2). **Énoncé initial** : une unité inconnue faisait échouer l'import. La revue de code de F1 a montré que c'était disproportionné : une seule entrée étrange, venue d'un mod ou d'une future version de Create, faisait perdre gares, voies et trains de toute la sauvegarde. La règle D-07, qui fait échouer la lecture, vise la corruption, pas une valeur d'énumération inattendue. Convertir au hasard reste exclu, cela fausserait le temps d'arrêt sans le dire. `ScheduleEntry.Anomaly` garde la trace, et les incohérences de F5 la signaleront. Même traitement pour un groupe de conditions mal formé. |
 | D-62 | 23/12/2026 | **Une section dont la ligne est absente ou vaut l'UUID nul ne désigne aucune ligne** : ses arrêts ne sont rattachés à rien, et le train garde les lignes de ses autres sections. | Trouvé par la revue de code de F1. Aucune des 68 sections de Midway n'est sans ligne, mais un UUID nul pris au mot créerait une ligne fantôme `00000000-…`, active et sans nom, à laquelle tous les trains concernés seraient rattachés. Verser ces arrêts dans la section précédente a été écarté : une section explicitement sans ligne — un trajet vers le dépôt, par exemple — n'a pas à grossir la desserte d'une ligne. F5 pourra les signaler. **Précision de la simplification** : la règle vit dans `nbt.GetUUIDOr`, et non dans l'extracteur de trains. Elle vaut ainsi pour tout identifiant facultatif, dont le graphe d'un train : un UUID nul y aurait violé la clé étrangère vers `extrait_rail_graph` et fait échouer l'import. Les identifiants obligatoires, lus par `GetUUID`, restent stricts. |
 | D-63 | 23/12/2026 | **Une ligne déclarée par Navigator qu'aucun horaire n'emploie reste active**, sans desserte. Elle n'est pas passée en historique. | Tranché par Tristan, sur un constat de la revue de code de F1 : le document de lot annonçait « le statut confronté aux horaires » sans trancher ce cas. D-05 fait des horaires la source de vérité de la liste des lignes, mais une ligne encore déclarée n'est pas supprimée — c'est typiquement une ligne en construction, à laquelle aucun train n'est encore affecté. « Historique » ne désigne que les lignes que Navigator ne déclare plus et que seul le journal des départs cite. Le cas relève du signalement « ligne sans aucun train » de F5 (issue #18). |
+| D-64 | 24/12/2026 | **Les projets vivent dans un dossier `metro-planner` à côté de l'exécutable, un fichier `<nom de la sauvegarde>.db` par map.** Le drapeau `-dir` le déplace. Le bandeau liste les projets du dossier, et le dernier modifié est rouvert au démarrage. | Tranché par Tristan au démarrage de F7. Le nom du dossier de sauvegarde est ce que le joueur reconnaît, et c'est déjà `meta.save_name`. Importer une sauvegarde ouvre ou crée son projet. Un projet créé pour un import qui échoue est effacé, pour ne pas rester vide dans le menu. Sous `go run`, l'exécutable est dans un dossier temporaire : passer `-dir`. |
+| D-65 | 24/12/2026 | **Une sauvegarde se désigne par son chemin, avec la liste des sauvegardes trouvées dans le dossier `saves` de Minecraft.** Avant l'import, une vérification montre les mods détectés. Un dossier sans `level.dat` est refusé avec un message. | Tranché par Tristan au démarrage de F7. Le dossier par défaut est celui du lanceur officiel : `%APPDATA%\.minecraft\saves` sous Windows, `~/.minecraft/saves` ailleurs. Le drapeau `-saves` couvre les lanceurs tiers. Seuls les mods dont l'outil dépend sont détaillés ; la trentaine d'autres est repliée. |
+| D-66 | 25/12/2026 | **F7 est livrée en trois PR** : F7a (accueil, import, rapport), F7b (YAML), F7c (conflits). | Découpage proposé au démarrage de F7, laissé ouvert par Tristan, puis appliqué : F7a suffit à rendre l'outil utilisable et à jouer les recettes manuelles, et chaque PR reste relisible. **À confirmer à la revue de la PR de F7a.** |
+| D-67 | 25/12/2026 | **L'interface reçoit l'import de la commande, par l'interface `ui.Saves`.** `ui` n'importe pas `sync`. | `TestUIDoesNotReadSaves` est transitif : `sync` importe `reader`, donc l'importer depuis `ui` violerait la règle d'architecture. La commande relie les deux. La règle reste vérifiable, et l'interface se teste avec une fausse lecture. |
+| D-68 | 25/12/2026 | **Le serveur refuse une requête dont l'hôte n'est pas `127.0.0.1` ou `localhost` sur son port, ou dont l'`Origin` est étrangère.** Il n'y a pas de jeton de session. | `choix-interface.md` prévoyait un jeton ; le `CLAUDE.md` exclut tout dispositif de sécurité dédié. L'import écrit dans un fichier projet : sans contrôle, une page ouverte dans le même navigateur pourrait le déclencher, directement ou par un nom de domaine pointé sur 127.0.0.1. Deux comparaisons ferment ces deux voies, sans jeton à transmettre. **À valider par Tristan.** |
+| D-69 | 25/12/2026 | **Le rapport de changements garde le nom d'une entité ajoutée ou retirée**, dans `new_value` ou `old_value` de `sync_change`. | Une gare retirée n'est plus en base : sans cette copie, le rapport et ses conflits ne la désigneraient que par son UUID. Le schéma ne change pas, ces colonnes étant nulles pour ces lignes. |
+| D-70 | 25/12/2026 | **L'import affiche une attente simple, sans la barre de progression par étape de la maquette 07.** | L'import se joue en une requête et ne lit pas encore `region/` : il dure moins d'une seconde sur l'extrait figé de `Midway`. Une progression par étape demanderait un import découpé et suivi par l'interface, sans rien à montrer pour l'instant. Elle reviendra avec la lecture des blocs (lot 4). |
 
 ---
 
@@ -220,6 +235,10 @@ plutôt que les relevés du lot 0, puis sur `Midway`.
 | R-12 quinquies | — | Réimport d'un YAML erroné, **à la main** | Rejet avec l'emplacement de l'erreur | F7 | ⬜ |
 | R-28 | — | Aller-retour YAML sur `Midway` après casse volontaire | Ligne et colonne des erreurs ; fichier corrigé revenu à l'identique | F7 | ⬜ |
 | R-58 | — | Trancher un conflit `pending` depuis l'interface | Le choix est enregistré, le conflit n'est pas réinscrit à l'import suivant (D-46) | F7 | ⬜ |
+| R-62 | — | Premier import de `Elderland` puis de `Midway` depuis l'interface, dossier `saves` désigné par `-saves` | Les deux sauvegardes proposées ; mods détectés avant l'import ; un projet par map dans le dossier de projets ; rapport « premier import » ; accueil : 113 quais, 12 lignes (10 actives, 2 historiques), 38 trains dont 8 sans ligne pour `Midway` | F7 | ⬜ — tests : `TestImportThroughTheInterface`, `TestImportCreatesTheProjectAndReportsChanges` |
+| R-63 | — | Réimport de `Midway` sans changement | Rapport vide, aucune donnée saisie touchée | F7 | ⬜ — test : `TestImportThroughTheInterface` |
+| R-64 | — | Chemin sans `level.dat`, puis import qui échoue | Refus avec un message ; aucun projet vide laissé dans le menu | F7 | ⬜ — tests : `TestImportThroughTheInterface`, `TestAFailedFirstImportLeavesNoProject` |
+| R-65 | — | Fermer puis relancer l'outil ; changer de projet depuis le bandeau | Le dernier projet est rouvert ; l'accueil suit le projet choisi | F7 | ⬜ |
 | R-59 | — | Groupes de gares de `Midway` | Chaque membre est relié à **tous** les quais de son nom : Kalington compte ses 7 quais, dont les deux blocs de « platform D » et de « platform E » | F8 | ⬜ |
 | R-60 | — | Membre de groupe sans quai correspondant | Conservé avec son nom et `station_uuid` nul, sans faire échouer l'import | F8 | ⬜ |
 | R-61 | — | Réimport sans Navigator | Les rattachements du dernier import sont conservés (D-47) | F8 | ⬜ |
