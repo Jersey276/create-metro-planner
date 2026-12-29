@@ -44,8 +44,9 @@ var errNoProject = errors.New("aucun projet ouvert")
 // l'import en cours : une simple lecture tient aussi mu, et ne doit pas faire
 // refuser un import ou un changement de projet.
 type app struct {
-	folder store.Folder
-	saves  Saves
+	folder  store.Folder
+	saves   Saves
+	version string
 
 	importing atomic.Bool
 	mu        sync.Mutex

@@ -19,6 +19,8 @@ var web embed.FS
 type Options struct {
 	Projects store.Folder
 	Saves    Saves
+	// Version est celle de l'outil, inscrite au journal des échanges.
+	Version string
 }
 
 // Interface serves the pages and the API, to the window that shows them.
@@ -33,7 +35,7 @@ func New(opts Options) (*Interface, error) {
 	if err != nil {
 		return nil, fmt.Errorf("ressources embarquées illisibles : %w", err)
 	}
-	a := &app{folder: opts.Projects, saves: opts.Saves}
+	a := &app{folder: opts.Projects, saves: opts.Saves, version: opts.Version}
 	mux := http.NewServeMux()
 	mux.Handle("/", http.FileServer(http.FS(assets)))
 	a.routes(mux)

@@ -59,6 +59,10 @@ table.compte th, table.compte td { padding: 0.2rem 0.5rem 0.2rem 0; border-botto
 .alerte { color: var(--alerte); }
 .erreur { color: var(--erreur); white-space: pre-wrap; }
 .attente { color: var(--discret); font-style: italic; }
+ul.anomalies { padding-left: 1.2rem; }
+ul.anomalies li { padding: 0.15rem 0; }
+ul.anomalies li.error strong { color: var(--erreur); }
+ul.anomalies li.warning strong { color: var(--alerte); }
 
 ul.mods { list-style: none; padding: 0; margin: 0; }
 ul.mods li { padding: 0.25rem 0; border-bottom: 1px solid var(--bord); }

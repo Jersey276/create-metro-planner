@@ -30,7 +30,8 @@ func post(t *testing.T, url string, body any, out any) int {
 }
 
 // Le chemin complet de l'interface : sauvegarde choisie dans le dossier
-// saves, vérifiée, importée, puis réimportée sans changement.
+// saves, vérifiée, importée, réimportée sans changement, puis ses données
+// saisies exportées et réimportées.
 func TestImportThroughTheInterface(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", "..", "testdata"))
 	if err != nil {
@@ -80,5 +81,17 @@ func TestImportThroughTheInterface(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(projects.Dir, "elderland.db")); err != nil {
 		t.Errorf("fichier projet absent : %v", err)
+	}
+
+	if code := post(t, base+"api/export", map[string]string{}, nil); code != http.StatusOK {
+		t.Fatalf("export : code %d", code)
+	}
+	var c ui.ReimportCheck
+	post(t, base+"api/reimport/check", map[string]string{}, &c)
+	if c.Fatal || len(c.Issues) != 0 {
+		t.Fatalf("vérification de l'export : %+v", c.Issues)
+	}
+	if code := post(t, base+"api/reimport", map[string]string{"digest": c.Digest}, nil); code != http.StatusOK {
+		t.Errorf("réimport de l'export : code %d", code)
 	}
 }

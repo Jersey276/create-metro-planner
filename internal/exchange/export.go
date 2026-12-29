@@ -15,7 +15,7 @@ var now = time.Now
 //
 // Une transaction en lecture : les onze requêtes doivent voir le même état, sinon
 // un réseau pourrait sortir sans ses règles. Rien n'est écrit en base ici — c'est
-// Save qui journalise l'opération.
+// LogExport qui journalise l'opération, une fois le fichier écrit.
 func Export(db *sql.DB) (*File, error) {
 	tx, err := db.Begin()
 	if err != nil {

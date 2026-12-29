@@ -44,6 +44,26 @@
     </section>
   </dialog>
 
+  <dialog id="reimport">
+    <form method="dialog" class="entete">
+      <h2>Réimporter les données saisies</h2>
+      <button aria-label="Fermer">✕</button>
+    </form>
+    <div id="reimport-corps"></div>
+    <div class="actions">
+      <button id="reimport-annuler" type="button">Annuler</button>
+      <button id="reimport-appliquer" type="button" class="principal" disabled>Remplacer les données saisies</button>
+    </div>
+  </dialog>
+
+  <dialog id="confirmation">
+    <p id="confirmation-texte"></p>
+    <form method="dialog" class="actions">
+      <button value="non">Annuler</button>
+      <button value="oui" id="confirmation-oui" class="principal">Confirmer</button>
+    </form>
+  </dialog>
+
   <dialog id="rapport">
     <form method="dialog" class="entete">
       <h2 id="rapport-titre">Rapport d'import</h2>
