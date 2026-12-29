@@ -189,9 +189,12 @@ réelles du monde, déjà présentes dans `model`.
 L'interface en onglets et le mode technique. Elle ne lit que `store` et `analysis`,
 jamais la sauvegarde. C'est ce qui la rend remplaçable sans toucher au reste.
 
-Technologie fixée en F3 (décision D-02) : **interface web locale servie par
-l'exécutable** — serveur HTTP sur `127.0.0.1`, ressources embarquées par `embed.FS`,
-navigateur du système comme afficheur. Deux conséquences sur ce module :
+Technologie fixée en F3 (décision D-02), puis révisée au lot 2 (écart E-18) :
+**pages HTML embarquées par `embed.FS`, servies par un `http.Handler`** que la
+fenêtre de l'application appelle en mémoire. Il n'y a ni port ouvert ni navigateur.
+La fenêtre vit dans le paquet `window` : Wails sous Windows, GTK et WebKit2GTK
+chargés par `purego` sous Linux, sans cgo dans les deux cas. Deux conséquences sur
+ce module :
 
 - Il expose une **API JSON** et ne décide d'aucune mise en forme côté Go. La frontière
   avec `analysis` et `store` est donc explicite, ce qui sert la remplaçabilité voulue

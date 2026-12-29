@@ -1,69 +1,45 @@
 package ui
 
 import (
-	"flag"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/Jersey276/create-metro-planner/internal/store"
 )
 
-// Vérifie que les ressources sont bien embarquées et servies. C'est le test qui
-// aurait détecté le faux positif rencontré en F3 : un binaire qui compile mais
-// ne sert rien.
-func TestServerServesEmbeddedAssets(t *testing.T) {
-	s, err := NewServer("127.0.0.1:0")
+// start serves the interface through httptest, the way the window calls it in memory.
+func start(t *testing.T, opts Options) *httptest.Server {
+	t.Helper()
+	if opts.Projects.Dir == "" {
+		opts.Projects = store.Folder{Dir: t.TempDir()}
+	}
+	i, err := New(opts)
 	if err != nil {
-		t.Fatalf("NewServer : %v", err)
+		t.Fatalf("New : %v", err)
 	}
-	defer func() { _ = s.Close() }()
-	// Serve rend une erreur dès que Close ferme l'écouteur : c'est le cas nominal
-	// en fin de test, et elle n'est donc pas signalée.
-	go func() { _ = s.Serve() }()
-
-	resp, err := http.Get(s.URL())
-	if err != nil {
-		t.Fatalf("requête : %v", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		t.Errorf("code HTTP = %d, attendu 200", resp.StatusCode)
-	}
-	body, _ := io.ReadAll(resp.Body)
-	if !strings.Contains(string(body), "Create Metro Planner") {
-		t.Error("la page servie ne contient pas le titre attendu")
-	}
+	s := httptest.NewServer(i)
+	t.Cleanup(func() { s.Close(); i.Close() })
+	return s
 }
 
-// L'écoute doit rester locale : jamais 0.0.0.0.
-func TestServerListensLocallyOnly(t *testing.T) {
-	s, err := NewServer("127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("NewServer : %v", err)
-	}
-	defer func() { _ = s.Close() }()
-
-	if !strings.HasPrefix(s.Addr(), "127.0.0.1:") {
-		t.Errorf("écoute sur %s, attendu une adresse locale", s.Addr())
-	}
-}
-
-// OpenBrowser ne doit jamais faire échouer le démarrage : sur un agent sans
-// navigateur, l'outil reste utilisable puisque l'URL est affichée.
-//
-// Ce test ouvre réellement le navigateur du système : il n'est donc pas joué
-// par défaut, pour ne pas surgir pendant un « go test ./... ». Le lancer
-// explicitement avec :
-//
-//	go test ./internal/ui -run TestOpenBrowser -browser
-var runBrowserTest = flag.Bool("browser", false, "joue le test d'ouverture du navigateur")
-
-func TestOpenBrowser(t *testing.T) {
-	if !*runBrowserTest {
-		t.Skip("ouvre le navigateur du système : passer -browser pour le jouer")
-	}
-	if err := OpenBrowser("http://127.0.0.1:1/"); err != nil {
-		t.Errorf("OpenBrowser : %v", err)
+// Un binaire peut compiler et ne rien servir si l'embarquement échoue.
+func TestInterfaceServesEmbeddedAssets(t *testing.T) {
+	s := start(t, Options{})
+	for _, path := range []string{"/", "/app.js", "/style.css"} {
+		resp, err := http.Get(s.URL + path)
+		if err != nil {
+			t.Fatalf("GET %s : %v", path, err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || len(body) == 0 {
+			t.Errorf("GET %s : code %d, %d octets", path, resp.StatusCode, len(body))
+		}
+		if path == "/" && !strings.Contains(string(body), "Create Metro Planner") {
+			t.Error("la page servie ne contient pas le titre attendu")
+		}
 	}
 }

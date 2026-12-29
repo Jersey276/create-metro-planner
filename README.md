@@ -30,50 +30,64 @@ Le plan complet est dans [`docs/PLAN.md`](docs/PLAN.md).
 
 ## Construire
 
-Go 1.25 ou plus récent. Aucune autre dépendance : ni compilateur C, ni Node.
+Go 1.27 ou plus récent. Aucune autre dépendance : ni compilateur C, ni Node.
 
 ```sh
 git clone https://github.com/Jersey276/create-metro-planner.git
 cd create-metro-planner
-go build ./cmd/metro-planner
+go build -tags desktop,production ./cmd/metro-planner   # Windows
+go build ./cmd/metro-planner                            # Linux
 ```
+
+Sous Windows, la fenêtre passe par Wails, qui exige les étiquettes
+`desktop,production`. Un exécutable compilé sans elles refuse de démarrer et le
+dit.
 
 ### Compilation croisée
 
 `CGO_ENABLED=0` est une règle du projet, ce qui rend la compilation croisée
-triviale :
+triviale, y compris pour la fenêtre Linux, qui charge GTK et WebKit à
+l'exécution :
 
 ```sh
-CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -o dist/metro-planner     ./cmd/metro-planner
-CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o dist/metro-planner.exe ./cmd/metro-planner
+CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -o dist/metro-planner ./cmd/metro-planner
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags desktop,production -ldflags "-H windowsgui" -o dist/metro-planner.exe ./cmd/metro-planner
 ```
 
 ### Tests
 
 ```sh
 go test ./...
+go test ./internal/window -window   # ouvre une vraie fenêtre (Linux : xvfb-run devant)
 ```
 
 ## Utiliser
 
-L'interface est une page web servie par l'exécutable lui-même, sur l'interface
-locale uniquement. Il n'y a rien à installer à côté : les ressources sont
-embarquées dans le binaire.
+L'outil s'ouvre dans sa propre fenêtre. Il n'ouvre aucun port réseau et ne lance
+aucun navigateur : les pages sont embarquées dans l'exécutable et servies en
+mémoire.
 
 ```sh
 ./metro-planner
-# Interface disponible sur http://127.0.0.1:54321/
 ```
 
-Le navigateur s'ouvre automatiquement. L'adresse est affichée dans tous les cas :
-c'est le seul moyen de connaître le port, attribué par le système pour éviter tout
-conflit avec un service existant.
+Ce qu'il faut sur la machine :
+
+- **Windows** : le runtime WebView2, présent sur Windows 11 et sur un Windows 10
+  à jour.
+- **Linux** : GTK 3 et WebKit2GTK 4.1. S'ils manquent, l'outil refuse de démarrer
+  et donne la commande d'installation (`sudo apt install libwebkit2gtk-4.1-0` sur
+  Debian et Ubuntu).
+
+Les projets, un fichier par map, vont dans un dossier `metro-planner` à côté de
+l'exécutable.
 
 | Option | Effet |
 | --- | --- |
-| `-addr` | Imposer l'adresse d'écoute, par exemple `127.0.0.1:8080` |
-| `-no-browser` | Ne pas ouvrir le navigateur (script, session distante, CI) |
+| `-dir` | Dossier des projets |
+| `-saves` | Dossier où chercher les sauvegardes Minecraft (par défaut, celui du lanceur officiel) |
 | `-version` | Afficher la version et quitter |
+| `-selftest` | Ouvrir la fenêtre, vérifier que la page appelle l'API, puis quitter (CI) |
 
 ## Environnement de jeu visé
 

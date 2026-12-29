@@ -4,8 +4,9 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
-	"net"
 	"net/http"
+
+	"github.com/Jersey276/create-metro-planner/internal/store"
 )
 
 // web holds the interface assets, embedded in the executable so that a single
@@ -14,49 +15,36 @@ import (
 //go:embed web
 var web embed.FS
 
-// Server serves the local interface.
-type Server struct {
-	listener net.Listener
-	mux      *http.ServeMux
+// Options is what the interface needs.
+type Options struct {
+	Projects store.Folder
+	Saves    Saves
 }
 
-// NewServer listens on addr and prepares the routes.
-//
-// L'écoute est restreinte à l'interface locale et le port laissé au système
-// (port 0) pour ne pas entrer en conflit avec un service déjà en place. Aucun
-// appel réseau sortant n'est fait : l'outil fonctionne hors ligne.
-func NewServer(addr string) (*Server, error) {
+// Interface serves the pages and the API, to the window that shows them.
+type Interface struct {
+	mux *http.ServeMux
+	app *app
+}
+
+// New prepares the interface. Nothing listens: the window calls ServeHTTP in memory.
+func New(opts Options) (*Interface, error) {
 	assets, err := fs.Sub(web, "web")
 	if err != nil {
 		return nil, fmt.Errorf("ressources embarquées illisibles : %w", err)
 	}
-
+	a := &app{folder: opts.Projects, saves: opts.Saves}
 	mux := http.NewServeMux()
 	mux.Handle("/", http.FileServer(http.FS(assets)))
-
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		return nil, fmt.Errorf("écoute impossible sur %s : %w", addr, err)
-	}
-	return &Server{listener: ln, mux: mux}, nil
+	a.routes(mux)
+	return &Interface{mux: mux, app: a}, nil
 }
 
-// Addr returns the address the server listens on, port included.
-func (s *Server) Addr() string {
-	return s.listener.Addr().String()
-}
+// ServeHTTP serves a page or an API call.
+func (i *Interface) ServeHTTP(w http.ResponseWriter, r *http.Request) { i.mux.ServeHTTP(w, r) }
 
-// URL returns the address to open in a browser.
-func (s *Server) URL() string {
-	return "http://" + s.Addr() + "/"
-}
+// OpenLatest opens the most recently modified project, if any.
+func (i *Interface) OpenLatest() error { return i.app.openLatest() }
 
-// Serve blocks, serving requests until the listener is closed.
-func (s *Server) Serve() error {
-	return http.Serve(s.listener, s.mux)
-}
-
-// Close releases the listener.
-func (s *Server) Close() error {
-	return s.listener.Close()
-}
+// Close releases the open project.
+func (i *Interface) Close() { i.app.close() }

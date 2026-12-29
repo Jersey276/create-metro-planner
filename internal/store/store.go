@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	_ "embed"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -20,7 +21,8 @@ import (
 //go:embed schema.sql
 var schemaSQL string
 
-// SchemaVersion is the version of the embedded schema, written to meta.
+// SchemaVersion is the version of the embedded schema, written to the file's
+// user_version at creation and to meta at each import.
 //
 // Elle change dès qu'une migration devient nécessaire pour relire un fichier
 // existant : ajout d'une table, d'une colonne NOT NULL, changement de contrainte.
@@ -98,18 +100,60 @@ func (db *DB) applySchema(ddl string) error {
 	if _, err := tx.Exec(ddl); err != nil {
 		return fmt.Errorf("store: application du schéma : %w", err)
 	}
+	// PRAGMA n'accepte pas de paramètre lié.
+	if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", SchemaVersion)); err != nil {
+		return fmt.Errorf("store: version du schéma : %w", err)
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("store: validation du schéma : %w", err)
 	}
 	return nil
 }
 
-// Open opens an existing project file.
+// ErrOutdatedSchema is returned for a project file built by another schema version.
+var ErrOutdatedSchema = errors.New("fichier projet d'une autre version du schéma : il faut le recréer, la migration n'existant pas encore")
+
+// ErrNotAProject is returned for a file that is not a project file.
+var ErrNotAProject = errors.New("ce fichier n'est pas un fichier projet")
+
+// Open opens an existing project file, refusing one this version cannot read.
 func Open(path string) (*DB, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, fmt.Errorf("store: %s : %w", path, err)
 	}
-	return open(path)
+	db, err := open(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := db.checkSchema(); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("store: %s : %w", filepath.Base(path), err)
+	}
+	return db, nil
+}
+
+// checkSchema compares the file's user_version with the embedded schema.
+//
+// Un fichier à 0 a été construit avant que la version y soit écrite, ou n'est
+// pas un projet : la table meta les distingue.
+func (db *DB) checkSchema() error {
+	var v int
+	if err := db.sql.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
+		return fmt.Errorf("lecture de la version du schéma : %w", err)
+	}
+	if v == SchemaVersion {
+		return nil
+	}
+	if v == 0 {
+		var n int
+		if err := db.sql.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'meta'`).Scan(&n); err != nil {
+			return fmt.Errorf("lecture des tables : %w", err)
+		}
+		if n == 0 {
+			return ErrNotAProject
+		}
+	}
+	return fmt.Errorf("%w (schéma %d, cet outil lit le schéma %d)", ErrOutdatedSchema, v, SchemaVersion)
 }
 
 // open connects to path with the pragmas the schema relies on.

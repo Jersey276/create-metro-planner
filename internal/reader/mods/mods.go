@@ -56,35 +56,45 @@ func Detect(savePath string) ([]model.Mod, error) {
 	return DetectIn(&reader.Save{Path: savePath})
 }
 
+// Declared lists the mods a save declares, without looking for their data:
+// a check cheap enough to run before an import.
+//
+// Trié par identifiant, pour qu'un diff de sortie signale un changement de la
+// map et jamais un aléa de parcours de table de hachage.
+func Declared(savePath string) ([]model.Mod, error) {
+	declared, err := declaredMods(savePath)
+	if err != nil {
+		return nil, err
+	}
+	mods := make([]model.Mod, 0, len(declared))
+	for id, version := range declared {
+		m := model.Mod{ID: id, Version: version, State: model.ModDeclared,
+			// Le dire évite de laisser croire qu'il a cherché et rien trouvé.
+			Evidence: "déclaré dans fml/LoadingModList ; aucune donnée recherchée (mod hors périmètre de l'outil)"}
+		if probes[id] != nil {
+			m.Evidence = "déclaré dans fml/LoadingModList ; ses données sont recherchées à l'import"
+		}
+		mods = append(mods, m)
+	}
+	sort.Slice(mods, func(i, j int) bool { return mods[i].ID < mods[j].ID })
+	return mods, nil
+}
+
 // DetectIn classifies the mods of an already-open save.
 //
 // Deux sondes jugent sur create_tracks.dat : passer le Save de l'appelant évite
 // de le décoder une fois pour la détection et une fois pour l'extraction — 269
 // Mio sur la map principale.
-//
-// Trié par identifiant, pour qu'un diff de sortie signale un changement de la
-// map et jamais un aléa de parcours de table de hachage.
 func DetectIn(s *reader.Save) ([]model.Mod, error) {
-	declared, err := declaredMods(s.Path)
+	mods, err := Declared(s.Path)
 	if err != nil {
 		return nil, err
 	}
-
-	mods := make([]model.Mod, 0, len(declared))
-	for id, version := range declared {
-		m := model.Mod{
-			ID:      id,
-			Version: version,
-			State:   model.ModDeclared,
-			// Le dire évite de laisser croire qu'il a cherché et rien trouvé.
-			Evidence: "déclaré dans fml/LoadingModList ; aucune donnée recherchée (mod hors périmètre de l'outil)",
+	for i, m := range mods {
+		if p := probes[m.ID]; p != nil {
+			mods[i].State, mods[i].Evidence = p(s)
 		}
-		if p := probes[id]; p != nil {
-			m.State, m.Evidence = p(s)
-		}
-		mods = append(mods, m)
 	}
-	sort.Slice(mods, func(i, j int) bool { return mods[i].ID < mods[j].ID })
 	return mods, nil
 }
 
