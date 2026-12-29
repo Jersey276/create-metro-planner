@@ -165,7 +165,7 @@ function exchangeView(ex) {
   return h("section", {},
     h("h3", {}, "Données saisies"),
     h("p", {}, "Fichier d'échange : ", h("code", {}, ex.path)),
-    ex.exists && ex.edited && h("p", { class: "alerte" },
+    ex.edited && h("p", { class: "alerte" },
       "⚠ Le fichier a été modifié depuis le dernier échange : réimportez-le pour garder ces modifications."),
     h("div", { class: "ligne" },
       h("button", { type: "button", onclick: exportEntered }, "Exporter"),
@@ -244,7 +244,6 @@ async function openReimport() {
   apply.disabled = c.fatal;
 }
 
-$("reimport-annuler").addEventListener("click", () => $("reimport").close());
 
 $("reimport-appliquer").addEventListener("click", async () => {
   $("reimport-appliquer").disabled = true;

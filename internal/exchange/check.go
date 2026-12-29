@@ -38,6 +38,9 @@ func Check(data []byte) (*File, []Issue) {
 // Une anomalie peut désigner un champ absent, « obligatoire » : elle prend alors
 // la position du plus proche parent présent dans le fichier.
 func locate(data []byte, issues []Issue) {
+	if len(issues) == 0 {
+		return
+	}
 	file, err := parser.ParseBytes(data, 0)
 	if err != nil {
 		return

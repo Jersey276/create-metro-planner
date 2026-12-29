@@ -19,7 +19,7 @@ var web embed.FS
 type Options struct {
 	Projects store.Folder
 	Saves    Saves
-	// Version est celle de l'outil, inscrite au journal des échanges.
+	// Version est inscrite au journal des échanges.
 	Version string
 }
 

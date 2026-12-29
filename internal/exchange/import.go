@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/goccy/go-yaml"
 )
@@ -155,5 +154,9 @@ func (i Issue) where() string {
 	if i.Line == 0 {
 		return i.Location
 	}
-	return strings.TrimPrefix(fmt.Sprintf("%s, ligne %d colonne %d", i.Location, i.Line, i.Column), ", ")
+	pos := fmt.Sprintf("ligne %d colonne %d", i.Line, i.Column)
+	if i.Location == "" {
+		return pos
+	}
+	return i.Location + ", " + pos
 }

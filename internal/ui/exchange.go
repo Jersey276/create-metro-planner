@@ -18,9 +18,8 @@ import (
 
 // ExchangeState is the home screen's card for the entered data's YAML file.
 type ExchangeState struct {
-	Path     string `json:"path"`
-	Exists   bool   `json:"exists"`
-	Modified string `json:"modified,omitempty"`
+	Path   string `json:"path"`
+	Exists bool   `json:"exists"`
 	// Edited marque un fichier modifié depuis le dernier échange réussi : un
 	// export l'écraserait, avec les corrections que le joueur n'a pas réimportées.
 	Edited  bool         `json:"edited"`
@@ -32,7 +31,6 @@ type ExchangeAt struct {
 	At        string `json:"at"`
 	Direction string `json:"direction"`
 	Status    string `json:"status"`
-	Message   string `json:"message"`
 	Issues    int    `json:"issues"`
 }
 
@@ -56,15 +54,11 @@ type Issue struct {
 	Column   int    `json:"column"`
 }
 
-// errNoExchange is returned for a reimport before any export.
-var errNoExchange = errors.New("aucun fichier d'échange, exportez d'abord les données saisies")
-
-// errStale is returned for a reimport of a file changed since its check.
-var errStale = errors.New("le fichier a changé depuis la vérification : vérifiez-le de nouveau")
-
-// errEdited is returned for an export over a file edited since the last
-// exchange, until the player confirms it.
-var errEdited = errors.New("le fichier a été modifié depuis le dernier échange : l'exporter de nouveau effacera ces modifications")
+var (
+	errNoExchange = errors.New("aucun fichier d'échange, exportez d'abord les données saisies")
+	errStale      = errors.New("le fichier a changé depuis la vérification : vérifiez-le de nouveau")
+	errEdited     = errors.New("le fichier a été modifié depuis le dernier échange : l'exporter de nouveau effacera ces modifications")
+)
 
 func (a *app) getExchange(w http.ResponseWriter, _ *http.Request) {
 	replyDB(a, w, func(db *store.DB) (*ExchangeState, error) { return a.exchangeState(db) })
@@ -78,28 +72,20 @@ func (a *app) postExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	replyDB(a, w, func(db *store.DB) (*ExchangeState, error) {
+		path, err := a.folder.ExchangePath(a.current)
+		if err != nil {
+			return nil, err
+		}
 		// Décidé au moment de l'export, et non d'après la carte affichée : le
 		// joueur a pu retoucher le fichier depuis qu'elle a été dessinée.
-		st, err := a.exchangeState(db)
+		edited, err := isEdited(db.SQL(), path)
 		if err != nil {
 			return nil, err
 		}
-		if st.Edited && st.Exists && !req.Overwrite {
+		if edited && !req.Overwrite {
 			return nil, errEdited
 		}
-		path := st.Path
-		f, err := exchange.Export(db.SQL())
-		if err != nil {
-			return nil, err
-		}
-		data, err := exchange.Render(f)
-		if err != nil {
-			return nil, err
-		}
-		if err := writeFile(path, data); err != nil {
-			return nil, err
-		}
-		if err := exchange.LogExport(db.SQL(), path, a.version); err != nil {
+		if err := exchange.Save(db.SQL(), path, a.version); err != nil {
 			return nil, err
 		}
 		return a.exchangeState(db)
@@ -141,12 +127,7 @@ func (a *app) postReimport(w http.ResponseWriter, r *http.Request) {
 		if digest(data) != req.Digest {
 			return nil, errStale
 		}
-		f, issues := exchange.Check(data)
-		if f == nil || exchange.Fatal(issues) {
-			_ = exchange.LogRejection(db.SQL(), path, a.version, exchange.ErrRejected.Error(), issues)
-			return nil, fmt.Errorf("%w : %d anomalie(s)", exchange.ErrRejected, len(issues))
-		}
-		if err := exchange.Apply(db.SQL(), f, path, a.version); err != nil {
+		if err := exchange.Reimport(db.SQL(), data, path, a.version); err != nil {
 			return nil, err
 		}
 		return a.exchangeState(db)
@@ -179,28 +160,38 @@ func (a *app) exchangeState(db *store.DB) (*ExchangeState, error) {
 	if s.History, err = readExchanges(db.SQL()); err != nil {
 		return nil, err
 	}
+	if _, err := os.Stat(path); err == nil {
+		s.Exists = true
+	}
+	if s.Edited, err = isEdited(db.SQL(), path); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// isEdited tells whether the file at path changed since the last successful
+// exchange. Un fichier absent n'est pas retouché.
+func isEdited(db *sql.DB, path string) (bool, error) {
 	info, err := os.Stat(path)
 	if err != nil {
-		return s, nil
+		return false, nil
 	}
-	s.Exists, s.Modified = true, info.ModTime().UTC().Format(time.RFC3339)
 	// L'horodatage du journal est à la seconde : comparer à la seconde évite de
 	// dire modifié un fichier écrit dans la même seconde que l'export.
 	var last sql.NullString
-	if err := db.SQL().QueryRow(`SELECT MAX(performed_at) FROM sync_export WHERE status = 'ok'`).Scan(&last); err != nil {
-		return nil, fmt.Errorf("lecture du journal des échanges : %w", err)
+	if err := db.QueryRow(`SELECT MAX(performed_at) FROM sync_export WHERE status = 'ok'`).Scan(&last); err != nil {
+		return false, fmt.Errorf("lecture du journal des échanges : %w", err)
 	}
-	s.Edited = !last.Valid || s.Modified > last.String
-	return s, nil
+	return !last.Valid || info.ModTime().UTC().Format(time.RFC3339) > last.String, nil
 }
 
 func readExchanges(db *sql.DB) ([]ExchangeAt, error) {
 	return queryAll(db, "du journal des échanges", `
-		SELECT e.performed_at, e.direction, e.status, COALESCE(e.message, ''),
+		SELECT e.performed_at, e.direction, e.status,
 		       (SELECT COUNT(*) FROM sync_export_issue i WHERE i.export_id = e.id)
 		  FROM sync_export e ORDER BY e.id DESC LIMIT 10`,
 		func(rows *sql.Rows, e *ExchangeAt) error {
-			return rows.Scan(&e.At, &e.Direction, &e.Status, &e.Message, &e.Issues)
+			return rows.Scan(&e.At, &e.Direction, &e.Status, &e.Issues)
 		})
 }
 
@@ -225,7 +216,7 @@ func enteredCounts(f *exchange.File) []Count {
 func toIssues(is []exchange.Issue) []Issue {
 	out := make([]Issue, 0, len(is))
 	for _, i := range is {
-		out = append(out, Issue{Severity: i.Severity, Location: i.Location, Message: i.Message, Line: i.Line, Column: i.Column})
+		out = append(out, Issue(i))
 	}
 	return out
 }
@@ -233,25 +224,4 @@ func toIssues(is []exchange.Issue) []Issue {
 func digest(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
-}
-
-// writeFile replaces path by data through a temporary file, so that a failed
-// write never leaves a truncated exchange file in place of the previous one.
-func writeFile(path string, data []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
-	if err != nil {
-		return fmt.Errorf("écriture de %s : %w", filepath.Base(path), err)
-	}
-	_, err = tmp.Write(data)
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), path)
-	}
-	if err != nil {
-		_ = os.Remove(tmp.Name())
-		return fmt.Errorf("écriture de %s : %w", filepath.Base(path), err)
-	}
-	return nil
 }
