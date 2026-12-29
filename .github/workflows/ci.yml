@@ -90,34 +90,21 @@ jobs:
         run: |
           mkdir -p dist
           GOOS=linux   GOARCH=amd64 go build -o dist/metro-planner       ./cmd/metro-planner
-          GOOS=windows GOARCH=amd64 go build -o dist/metro-planner.exe   ./cmd/metro-planner
+          # Wails ne fonctionne qu'avec ces étiquettes ; sans elles, l'exécutable refuse de démarrer.
+          GOOS=windows GOARCH=amd64 go build -tags desktop,production -ldflags "-H windowsgui" -o dist/metro-planner.exe ./cmd/metro-planner
           ls -la dist/
 
       # Point I-03, venu de F3 : un `go build` qui réussit ne prouve pas que le
-      # binaire fonctionne. Un paquet peut être silencieusement exclu par
-      # contrainte de build — c'est exactement ce qui est arrivé au prototype
-      # Wails, qui compilait pour Linux sans embarquer aucun pilote graphique.
-      # On exécute donc le binaire produit.
+      # binaire fonctionne. On lance donc le binaire Linux sous un écran
+      # virtuel : -selftest réussit seulement si sa page s'est chargée dans la
+      # fenêtre et a appelé l'API.
       - name: Exécuter le binaire Linux
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libwebkit2gtk-4.1-0 xvfb
           ./dist/metro-planner -version
-
-          ./dist/metro-planner -addr 127.0.0.1:8099 -no-browser &
-          pid=$!
-          for i in $(seq 1 30); do
-            if curl -sf http://127.0.0.1:8099/ > /dev/null; then
-              break
-            fi
-            sleep 0.2
-          done
-
-          if ! curl -sf http://127.0.0.1:8099/ | grep -q "Create Metro Planner"; then
-            echo "le binaire ne sert pas sa page"
-            kill $pid
-            exit 1
-          fi
-          echo "le binaire démarre et sert sa page"
-          kill $pid
+          xvfb-run -a ./dist/metro-planner -selftest -dir "$(mktemp -d)"
+          xvfb-run -a go test ./internal/window -window -count=1
 
       - uses: actions/upload-artifact@v7
         with:

@@ -190,7 +190,7 @@ Trancher la question ouverte n°1 du plan, **après** F1 et F2.
 - Un prototype est construit **pour chacun des trois candidats**, pour vérifier la
   compilation croisée avant de figer le choix.
 
-**Résultat** — décision **D-02** : interface web locale.
+**Résultat** — décision **D-02** : interface web locale. **Révisée au lot 2 par l'écart E-18** (29/12/2026) : les mêmes pages s'affichent désormais dans une fenêtre d'application, sans navigateur ni serveur réseau.
 
 | Candidat | Windows sans cgo | Linux sans cgo | Modules |
 | --- | --- | --- | --- |

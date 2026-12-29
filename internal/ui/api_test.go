@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"sync"
 	"testing"
 
@@ -70,15 +71,15 @@ func (f *fakeSaves) Import(db *store.DB, _ string) (int64, error) {
 	return id, err
 }
 
-func call(t *testing.T, s *Server, path string, body any, out any) int {
+func call(t *testing.T, s *httptest.Server, path string, body any, out any) int {
 	t.Helper()
 	var resp *http.Response
 	var err error
 	if body == nil {
-		resp, err = http.Get(s.URL() + path)
+		resp, err = http.Get(s.URL + "/" + path)
 	} else {
 		b, _ := json.Marshal(body)
-		resp, err = http.Post(s.URL()+path, "application/json", bytes.NewReader(b))
+		resp, err = http.Post(s.URL+"/"+path, "application/json", bytes.NewReader(b))
 	}
 	if err != nil {
 		t.Fatalf("%s : %v", path, err)

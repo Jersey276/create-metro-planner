@@ -1,4 +1,7 @@
-// Package ui serves the local web interface.
+// Package ui serves the interface's pages and JSON API, as an http.Handler.
+//
+// Rien n'écoute sur le réseau : la fenêtre de l'application (paquet window)
+// appelle le handler en mémoire.
 //
 // # Règle de dépendance
 //
@@ -18,8 +21,7 @@
 // # API
 //
 // Une API JSON sous /api/, sans mise en forme côté Go ; la page, sans cadriciel,
-// est embarquée depuis web/. Les requêtes adressées à un autre hôte, ou venues
-// d'une autre origine, sont refusées.
+// est embarquée depuis web/.
 //
-// Voir docs/architecture.md §2.7 et docs/choix-interface.md.
+// Voir docs/architecture.md §2.7.
 package ui

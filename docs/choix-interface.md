@@ -2,6 +2,14 @@
 
 Livrable de la fonctionnalité **F3** du [lot 0](lots/lot-0.md) · Mesures du 13/12/2026
 
+> **Révisé par l'écart E-18 du [lot 2](lots/lot-2.md), validé le 29/12/2026.** Les
+> pages HTML et l'API JSON choisies ici sont conservées. Elles ne sont plus servies
+> au navigateur par un serveur local : elles s'affichent dans une fenêtre
+> d'application, qui appelle le `http.Handler` en mémoire. Sous Windows, c'est
+> Wails, en Go pur. Sous Linux, c'est GTK et WebKit2GTK chargés à l'exécution par
+> `purego`, sans cgo. La règle « pas de cgo » tient donc toujours. Le prototype et
+> ses mesures sont dans E-18.
+
 Ce document tranche la **question ouverte n°1** du [plan](PLAN.md) et fonde la
 décision **D-02**. Conformément à la décision D-01, le choix est pris *après*
 l'exploration des maps (F1) et l'architecture (F2), avec des volumes réels.

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -39,27 +40,28 @@ func TestImportThroughTheInterface(t *testing.T) {
 		t.Skip("extrait testdata/ absent : voir testdata/README.md")
 	}
 	projects := store.Folder{Dir: filepath.Join(t.TempDir(), "metro-planner")}
-	s, err := ui.NewServer("127.0.0.1:0", ui.Options{Projects: projects, Saves: saves{root: root}})
+	iface, err := ui.New(ui.Options{Projects: projects, Saves: saves{root: root}})
 	if err != nil {
-		t.Fatalf("NewServer : %v", err)
+		t.Fatalf("ui.New : %v", err)
 	}
-	t.Cleanup(func() { _ = s.Close() })
-	go func() { _ = s.Serve() }()
+	s := httptest.NewServer(iface)
+	t.Cleanup(func() { s.Close(); iface.Close() })
+	base := s.URL + "/"
 
 	save := filepath.Join(root, "elderland")
 	var in ui.Inspection
-	if code := post(t, s.URL()+"api/inspect", map[string]string{"path": save}, &in); code != http.StatusOK {
+	if code := post(t, base+"api/inspect", map[string]string{"path": save}, &in); code != http.StatusOK {
 		t.Fatalf("vérification : code %d", code)
 	}
 	if in.Project != "elderland" || len(in.Mods) == 0 {
 		t.Errorf("vérification = %+v, attendu le projet elderland et ses mods", in)
 	}
-	if code := post(t, s.URL()+"api/inspect", map[string]string{"path": root}, nil); code == http.StatusOK {
+	if code := post(t, base+"api/inspect", map[string]string{"path": root}, nil); code == http.StatusOK {
 		t.Error("un dossier sans level.dat passe la vérification")
 	}
 
 	var first ui.Report
-	if code := post(t, s.URL()+"api/import", map[string]string{"path": save}, &first); code != http.StatusOK {
+	if code := post(t, base+"api/import", map[string]string{"path": save}, &first); code != http.StatusOK {
 		t.Fatalf("import : code %d", code)
 	}
 	if !first.First || len(first.Changes) == 0 {
@@ -72,7 +74,7 @@ func TestImportThroughTheInterface(t *testing.T) {
 	}
 
 	var again ui.Report
-	post(t, s.URL()+"api/import", map[string]string{"path": save}, &again)
+	post(t, base+"api/import", map[string]string{"path": save}, &again)
 	if again.First || len(again.Changes) != 0 {
 		t.Errorf("réimport : first = %v, %d changements, attendu aucun", again.First, len(again.Changes))
 	}
