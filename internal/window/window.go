@@ -1,6 +1,12 @@
 package window
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"runtime/debug"
+)
 
 // Options describes the window.
 type Options struct {
@@ -22,3 +28,18 @@ var ErrNoDisplay = errors.New("aucun affichage graphique : la fenêtre ne peut p
 
 // ErrWebKitTooOld is returned on Linux when WebKit2GTK or GLib lacks a function the window needs.
 var ErrWebKitTooOld = errors.New("WebKit2GTK 4.1 est trop ancien : la version 2.40 ou plus récente est nécessaire, avec GLib 2.68")
+
+// recovering turns a handler's panic into a 500. The window calls the handler
+// in memory, and neither Wails nor the Linux bridge recovers: a panic would
+// close the application.
+func recovering(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if v := recover(); v != nil {
+				log.Printf("panique sur %s %s : %v\n%s", r.Method, r.URL.Path, v, debug.Stack())
+				http.Error(w, fmt.Sprintf("erreur interne : %v", v), http.StatusInternalServerError)
+			}
+		}()
+		h.ServeHTTP(w, r)
+	})
+}

@@ -5,6 +5,8 @@
 
 const $ = (id) => document.getElementById(id);
 
+const plural = (n, word) => `${n} ${word}${n > 1 ? "s" : ""}`;
+
 // h construit un élément : h("p", {class: "x"}, "texte", enfant…).
 function h(tag, attrs, ...children) {
   const el = document.createElement(tag);
@@ -124,7 +126,7 @@ function summaryView(s) {
         h("dt", {}, "Dernier import"), h("dd", {}, date(s.lastImport)),
         h("dt", {}, "Version de l'outil"), h("dd", {}, s.toolVersion || "—")),
       s.pendingConflicts > 0 && h("p", { class: "alerte" },
-        `⚠ ${s.pendingConflicts} conflit${s.pendingConflicts > 1 ? "s" : ""} à résoudre — `,
+        `⚠ ${plural(s.pendingConflicts, "conflit")} à résoudre — `,
         h("a", { href: "#", onclick: (e) => { e.preventDefault(); showReport(0); } }, "voir le rapport")),
       !imported && h("p", {}, "Ce projet n'a encore jamais été importé.")),
 
@@ -145,7 +147,7 @@ function summaryView(s) {
         h("tbody", {}, s.imports.map((i) =>
           h("tr", {},
             h("td", { class: "date" }, date(i.at)),
-            h("td", {}, i.status === "ok" ? `${i.changes} changement${i.changes > 1 ? "s" : ""}` : i.status),
+            h("td", {}, i.status === "ok" ? plural(i.changes, "changement") : i.status),
             h("td", {}, i.conflicts ? `⚠ ${i.conflicts}` : ""),
             h("td", {}, i.status === "ok" &&
               h("a", { href: "#", onclick: (e) => { e.preventDefault(); showReport(i.id); } }, "rapport"))))))
@@ -179,9 +181,13 @@ function modItem(m) {
 
 let checkedPath = "";
 
+function importing(on) {
+  $("import-choix").hidden = on;
+  $("import-cours").hidden = !on;
+}
+
 async function openImport() {
-  $("import-choix").hidden = false;
-  $("import-cours").hidden = true;
+  importing(false);
   $("verification").replaceChildren();
   $("lancer").disabled = true;
   checkedPath = "";
@@ -213,7 +219,7 @@ async function inspect() {
     const r = await api("/api/inspect", { path });
     checkedPath = path;
     out.replaceChildren(
-      h("p", { class: "ok" }, `✓ Sauvegarde reconnue · ${r.mods.length} mod${r.mods.length > 1 ? "s" : ""} relevés`),
+      h("p", { class: "ok" }, `✓ Sauvegarde reconnue · ${plural(r.mods.length, "mod")} relevés`),
       h("p", {}, r.exists
         ? `Le projet « ${r.project} » existe : il sera mis à jour, les données saisies conservées.`
         : `Un projet « ${r.project} » sera créé.`),
@@ -234,16 +240,14 @@ $("annuler").addEventListener("click", () => $("import").close());
 $("import").addEventListener("cancel", (e) => { if (!$("import-cours").hidden) e.preventDefault(); });
 
 $("lancer").addEventListener("click", async () => {
-  $("import-choix").hidden = true;
-  $("import-cours").hidden = false;
+  importing(true);
   try {
     const rep = await api("/api/import", { path: checkedPath });
     $("import").close();
     await refresh();
     renderReport(rep);
   } catch (err) {
-    $("import-choix").hidden = false;
-    $("import-cours").hidden = true;
+    importing(false);
     $("verification").replaceChildren(h("p", { class: "erreur" }, err.message));
   }
 });
@@ -290,7 +294,7 @@ function renderReport(r) {
 
   if (r.conflicts.length > 0) {
     body.append(
-      h("h3", { class: "alerte" }, `⚠ ${r.conflicts.length} conflit${r.conflicts.length > 1 ? "s" : ""} à résoudre`),
+      h("h3", { class: "alerte" }, `⚠ ${plural(r.conflicts.length, "conflit")} à résoudre`),
       h("ul", { class: "conflits" }, r.conflicts.map((k) => {
         const [un] = types[k.type] || [k.type];
         return h("li", {},

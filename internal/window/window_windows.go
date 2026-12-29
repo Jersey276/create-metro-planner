@@ -20,7 +20,7 @@ func Run(opts Options, h http.Handler) error {
 		Title:       opts.Title,
 		Width:       opts.Width,
 		Height:      opts.Height,
-		AssetServer: &assetserver.Options{Handler: h},
+		AssetServer: &assetserver.Options{Handler: recovering(h)},
 		OnStartup: func(ctx context.Context) {
 			if opts.Close != nil {
 				go func() { <-opts.Close; runtime.Quit(ctx) }()

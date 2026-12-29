@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"path/filepath"
 	"slices"
 	"time"
 
@@ -152,7 +151,7 @@ func writeMeta(tx *sql.Tx, savePath, toolVersion string, w *model.World) error {
 		     data_version      = excluded.data_version,
 		     last_import_at    = excluded.last_import_at`,
 		store.SchemaVersion, toolVersion,
-		filepath.Base(filepath.Clean(savePath)), savePath,
+		store.ProjectName(savePath), savePath,
 		mcVersion, dataVersion, stampNow, stampNow)
 	if err != nil {
 		return fmt.Errorf("écriture des métadonnées : %w", err)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"path/filepath"
 
 	"github.com/Jersey276/create-metro-planner/internal/model"
 	"github.com/Jersey276/create-metro-planner/internal/reader"
@@ -24,8 +25,8 @@ func (s saves) Find() ([]ui.SaveDir, error) {
 		return nil, err
 	}
 	out := make([]ui.SaveDir, 0, len(found))
-	for _, f := range found {
-		out = append(out, ui.SaveDir{Name: f.Name, Path: f.Path})
+	for _, p := range found {
+		out = append(out, ui.SaveDir{Name: filepath.Base(p), Path: p})
 	}
 	return out, nil
 }

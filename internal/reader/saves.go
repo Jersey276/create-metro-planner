@@ -9,12 +9,6 @@ import (
 	"runtime"
 )
 
-// SaveDir is a save folder found under a saves directory.
-type SaveDir struct {
-	Name string
-	Path string
-}
-
 // DefaultSavesDir is where the vanilla launcher keeps saves, or "" if unknown.
 //
 // Un lanceur tiers range ses instances ailleurs : c'est le rôle du drapeau
@@ -39,8 +33,8 @@ func IsSave(dir string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-// FindSaves lists the saves directly under root, by folder name. A missing root is empty.
-func FindSaves(root string) ([]SaveDir, error) {
+// FindSaves lists the paths of the saves directly under root, by folder name. A missing root is empty.
+func FindSaves(root string) ([]string, error) {
 	if root == "" {
 		return nil, nil
 	}
@@ -51,11 +45,11 @@ func FindSaves(root string) ([]SaveDir, error) {
 	if err != nil {
 		return nil, fmt.Errorf("lecture de %s : %w", root, err)
 	}
-	var out []SaveDir
+	var out []string
 	for _, e := range entries {
 		path := filepath.Join(root, e.Name())
 		if e.IsDir() && IsSave(path) {
-			out = append(out, SaveDir{Name: e.Name(), Path: path})
+			out = append(out, path)
 		}
 	}
 	return out, nil

@@ -4,9 +4,7 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
-	"log"
 	"net/http"
-	"runtime/debug"
 
 	"github.com/Jersey276/create-metro-planner/internal/store"
 )
@@ -42,17 +40,8 @@ func New(opts Options) (*Interface, error) {
 	return &Interface{mux: mux, app: a}, nil
 }
 
-// ServeHTTP turns a panic into a 500: the window calls it in memory, and neither
-// Wails nor the Linux bridge recovers, so a panic would close the application.
-func (i *Interface) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	defer func() {
-		if v := recover(); v != nil {
-			log.Printf("panique sur %s %s : %v\n%s", r.Method, r.URL.Path, v, debug.Stack())
-			http.Error(w, fmt.Sprintf("erreur interne : %v", v), http.StatusInternalServerError)
-		}
-	}()
-	i.mux.ServeHTTP(w, r)
-}
+// ServeHTTP serves a page or an API call.
+func (i *Interface) ServeHTTP(w http.ResponseWriter, r *http.Request) { i.mux.ServeHTTP(w, r) }
 
 // OpenLatest opens the most recently modified project, if any.
 func (i *Interface) OpenLatest() error { return i.app.openLatest() }

@@ -39,13 +39,29 @@ type Mod struct {
 	Used bool `json:"used"`
 }
 
-var usedMods = map[string]bool{
-	model.ModCreate: true, model.ModNavigator: true, model.ModRailways: true,
-	model.ModElectro: true, model.ModNumismatic: true, model.ModInteriors: true,
+func newMod(m model.Mod) Mod {
+	return Mod{ID: m.ID, Version: m.Version, State: string(m.State), Evidence: m.Evidence, Used: m.Used()}
 }
 
-func newMod(id, version, state, evidence string) Mod {
-	return Mod{ID: id, Version: version, State: state, Evidence: evidence, Used: usedMods[id]}
+// queryAll runs q and scans each row with scan. what names the data in the error.
+func queryAll[T any](db *sql.DB, what, q string, scan func(*sql.Rows, *T) error) ([]T, error) {
+	rows, err := db.Query(q)
+	if err != nil {
+		return nil, fmt.Errorf("lecture %s : %w", what, err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := []T{}
+	for rows.Next() {
+		var v T
+		if err := scan(rows, &v); err != nil {
+			return nil, fmt.Errorf("lecture %s : %w", what, err)
+		}
+		out = append(out, v)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("lecture %s : %w", what, err)
+	}
+	return out, nil
 }
 
 // ImportAt is one past import.
@@ -117,42 +133,24 @@ func readSummary(db *sql.DB, project string) (*Summary, error) {
 }
 
 func readMods(db *sql.DB) ([]Mod, error) {
-	rows, err := db.Query(`SELECT mod_id, COALESCE(version, ''), state, COALESCE(evidence, '')
-	                       FROM extrait_mod ORDER BY mod_id`)
+	ms, err := queryAll(db, "des mods",
+		`SELECT mod_id, COALESCE(version, ''), state, COALESCE(evidence, '') FROM extrait_mod ORDER BY mod_id`,
+		func(rows *sql.Rows, m *model.Mod) error { return rows.Scan(&m.ID, &m.Version, &m.State, &m.Evidence) })
 	if err != nil {
-		return nil, fmt.Errorf("lecture des mods : %w", err)
+		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
-	out := []Mod{}
-	for rows.Next() {
-		var id, version, state, evidence string
-		if err := rows.Scan(&id, &version, &state, &evidence); err != nil {
-			return nil, fmt.Errorf("lecture des mods : %w", err)
-		}
-		out = append(out, newMod(id, version, state, evidence))
-	}
-	return out, rows.Err()
+	return toMods(ms), nil
 }
 
 func readImports(db *sql.DB) ([]ImportAt, error) {
-	rows, err := db.Query(`
+	return queryAll(db, "des imports", `
 		SELECT i.id, COALESCE(i.finished_at, i.started_at), i.status,
 		       (SELECT COUNT(*) FROM sync_change c WHERE c.import_id = i.id),
 		       (SELECT COUNT(*) FROM sync_conflict k WHERE k.import_id = i.id)
-		  FROM sync_import i ORDER BY i.id DESC LIMIT 10`)
-	if err != nil {
-		return nil, fmt.Errorf("lecture des imports : %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	out := []ImportAt{}
-	for rows.Next() {
-		var i ImportAt
-		if err := rows.Scan(&i.ID, &i.At, &i.Status, &i.Changes, &i.Conflict); err != nil {
-			return nil, fmt.Errorf("lecture des imports : %w", err)
-		}
-		out = append(out, i)
-	}
-	return out, rows.Err()
+		  FROM sync_import i ORDER BY i.id DESC LIMIT 10`,
+		func(rows *sql.Rows, i *ImportAt) error {
+			return rows.Scan(&i.ID, &i.At, &i.Status, &i.Changes, &i.Conflict)
+		})
 }
 
 // Report is what one import changed, grouped by entity.
@@ -195,8 +193,8 @@ var errNoImport = errors.New("aucun import dans ce projet")
 
 // readReport reads the report of import id, or of the last import when id is 0.
 //
-// Le nom d'une entité modifiée est relu en base ; celui d'une entité ajoutée
-// ou retirée vient du rapport, la seconde n'étant plus en base.
+// Le nom est relu en base ; celui d'une entité retirée, qui n'y est plus, vient
+// du rapport.
 func readReport(db *sql.DB, id int64) (*Report, error) {
 	r := &Report{Changes: []Changed{}, Conflicts: []Conflict{}}
 	err := db.QueryRow(`
@@ -258,25 +256,16 @@ func readReport(db *sql.DB, id int64) (*Report, error) {
 
 // readPendingConflicts lists every conflict still awaiting a decision, whatever import raised it.
 func readPendingConflicts(db *sql.DB) ([]Conflict, error) {
-	rows, err := db.Query(`
+	return queryAll(db, "des conflits", `
 		SELECT k.id, k.import_id, k.entity_type, k.entity_uuid, k.reason,
 		       COALESCE((SELECT c.old_value FROM sync_change c
-		                  WHERE c.entity_uuid = k.entity_uuid AND c.change_type = 'removed'
+		                  WHERE c.entity_type = k.entity_type AND c.entity_uuid = k.entity_uuid
+		                    AND c.change_type = 'removed'
 		                  ORDER BY c.import_id DESC LIMIT 1), '')
 		  FROM sync_conflict k
 		 WHERE k.resolution = 'pending'
-		 ORDER BY k.id`)
-	if err != nil {
-		return nil, fmt.Errorf("lecture des conflits : %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	out := []Conflict{}
-	for rows.Next() {
-		var k Conflict
-		if err := rows.Scan(&k.ID, &k.ImportID, &k.Type, &k.UUID, &k.Reason, &k.Name); err != nil {
-			return nil, fmt.Errorf("lecture des conflits : %w", err)
-		}
-		out = append(out, k)
-	}
-	return out, rows.Err()
+		 ORDER BY k.id`,
+		func(rows *sql.Rows, k *Conflict) error {
+			return rows.Scan(&k.ID, &k.ImportID, &k.Type, &k.UUID, &k.Reason, &k.Name)
+		})
 }

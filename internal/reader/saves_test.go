@@ -17,7 +17,7 @@ func TestFindSavesKeepsOnlyFoldersWithLevelDat(t *testing.T) {
 	}
 	var names []string
 	for _, s := range got {
-		names = append(names, s.Name)
+		names = append(names, filepath.Base(s))
 	}
 	if len(names) != 2 || names[0] != "elderland" || names[1] != "midway" {
 		t.Errorf("sauvegardes = %v, attendu [elderland midway]", names)

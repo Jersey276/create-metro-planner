@@ -18,7 +18,6 @@ import (
 // fakeSaves imports by writing directly what sync would: the interface is
 // tested without reading a save, which it may not do anyway.
 type fakeSaves struct {
-	panics  bool
 	fail    error
 	started chan struct{} // fermé quand un import commence, si non nul
 	release chan struct{} // attendu avant de rendre la main, si non nul
@@ -28,9 +27,6 @@ type fakeSaves struct {
 func (f *fakeSaves) Root() string { return "/saves" }
 
 func (f *fakeSaves) Find() ([]SaveDir, error) {
-	if f.panics {
-		panic("lecture impossible")
-	}
 	return []SaveDir{{Name: "Midway", Path: "/saves/Midway"}}, nil
 }
 
@@ -217,12 +213,3 @@ func TestAReadInProgressDoesNotLookLikeAnImport(t *testing.T) {
 
 // La fenêtre appelle l'interface en mémoire, sans le filet de net/http : une
 // panique doit devenir une erreur 500, et l'interface continuer à répondre.
-func TestAPanicBecomesAnInternalError(t *testing.T) {
-	s := start(t, Options{Saves: &fakeSaves{panics: true}})
-	if code := call(t, s, "api/saves", nil, nil); code != http.StatusInternalServerError {
-		t.Errorf("code %d, attendu 500", code)
-	}
-	if code := call(t, s, "api/state", nil, nil); code != http.StatusOK {
-		t.Errorf("après la panique : code %d, attendu 200", code)
-	}
-}

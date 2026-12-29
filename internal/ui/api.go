@@ -81,32 +81,25 @@ type Inspection struct {
 }
 
 func (a *app) postInspect(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Path string `json:"path"`
-	}
-	if !decode(w, r, &req) {
+	path, ok := decodePath(w, r)
+	if !ok {
 		return
 	}
-	mods, err := a.saves.Inspect(req.Path)
+	mods, err := a.saves.Inspect(path)
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	in := Inspection{Project: projectName(req.Path), Mods: toMods(mods)}
-	if path, err := a.folder.Path(in.Project); err == nil {
-		in.Exists = fileExists(path)
-	}
-	reply(w, in)
+	name := store.ProjectName(path)
+	reply(w, Inspection{Project: name, Exists: a.folder.Exists(name), Mods: toMods(mods)})
 }
 
 func (a *app) postImport(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Path string `json:"path"`
-	}
-	if !decode(w, r, &req) {
+	path, ok := decodePath(w, r)
+	if !ok {
 		return
 	}
-	id, err := a.importSave(req.Path)
+	id, err := a.importSave(path)
 	if err != nil {
 		fail(w, err)
 		return
@@ -115,16 +108,7 @@ func (a *app) postImport(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) getSummary(w http.ResponseWriter, _ *http.Request) {
-	var s *Summary
-	err := a.withDB(func(db *store.DB) (err error) {
-		s, err = readSummary(db.SQL(), a.current)
-		return err
-	})
-	if err != nil {
-		fail(w, err)
-		return
-	}
-	reply(w, s)
+	replyDB(a, w, func(db *store.DB) (*Summary, error) { return readSummary(db.SQL(), a.current) })
 }
 
 func (a *app) getReport(w http.ResponseWriter, r *http.Request) {
@@ -140,22 +124,27 @@ func (a *app) getReport(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) report(w http.ResponseWriter, id int64) {
-	var rep *Report
+	replyDB(a, w, func(db *store.DB) (*Report, error) { return readReport(db.SQL(), id) })
+}
+
+// replyDB answers with what f reads from the open project.
+func replyDB[T any](a *app, w http.ResponseWriter, f func(*store.DB) (T, error)) {
+	var v T
 	err := a.withDB(func(db *store.DB) (err error) {
-		rep, err = readReport(db.SQL(), id)
+		v, err = f(db)
 		return err
 	})
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	reply(w, rep)
+	reply(w, v)
 }
 
 func toMods(ms []model.Mod) []Mod {
 	out := make([]Mod, 0, len(ms))
 	for _, m := range ms {
-		out = append(out, newMod(m.ID, m.Version, string(m.State), m.Evidence))
+		out = append(out, newMod(m))
 	}
 	return out
 }
@@ -171,6 +160,15 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 		return false
 	}
 	return true
+}
+
+// decodePath reads the save path of an inspect or import request.
+func decodePath(w http.ResponseWriter, r *http.Request) (string, bool) {
+	var req struct {
+		Path string `json:"path"`
+	}
+	ok := decode(w, r, &req)
+	return req.Path, ok
 }
 
 // fail answers an error with its message, which the page shows as is.

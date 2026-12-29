@@ -65,7 +65,8 @@ func bind() error {
 	return bindErr
 }
 
-// symbol is a C function to bind; a nil fn keeps the bare address (g_free).
+// symbol is a C function to bind. A *uintptr fn keeps the bare address, for a
+// function handed to C rather than called from Go (g_free).
 type symbol struct {
 	fn        any
 	lib, name string
@@ -91,8 +92,8 @@ func load(names []string, syms []symbol) error {
 		if err != nil {
 			return fmt.Errorf("%w (%s absent de %s)", ErrWebKitTooOld, s.name, s.lib)
 		}
-		if s.fn == nil {
-			gFree = addr
+		if p, ok := s.fn.(*uintptr); ok {
+			*p = addr
 			continue
 		}
 		purego.RegisterFunc(s.fn, addr)
@@ -108,7 +109,6 @@ const (
 	webkitLib  = "libwebkit2gtk-4.1.so.0"
 )
 
-// symbols lists what the window needs.
 var symbols = []symbol{
 	{&gtkInitCheck, gtkLib, "gtk_init_check"},
 	{&gtkWindowNew, gtkLib, "gtk_window_new"},
@@ -123,7 +123,7 @@ var symbols = []symbol{
 	{&gObjectUnref, gobjectLib, "g_object_unref"},
 	{&gIdleAdd, glibLib, "g_idle_add"},
 	{&gMemdup2, glibLib, "g_memdup2"},
-	{nil, glibLib, "g_free"},
+	{&gFree, glibLib, "g_free"},
 	{&gMemStreamNew, gioLib, "g_memory_input_stream_new_from_data"},
 	{&gInputStreamReadAll, gioLib, "g_input_stream_read_all"},
 	{&wkContextDefault, webkitLib, "webkit_web_context_get_default"},
@@ -244,7 +244,7 @@ func Run(opts Options, h http.Handler) error {
 		return ErrNoDisplay
 	}
 
-	b := &bridge{h: h, pending: map[uintptr]answered{}}
+	b := &bridge{h: recovering(h), pending: map[uintptr]answered{}}
 	b.finish = purego.NewCallback(b.onFinish)
 	quit := purego.NewCallback(func(uintptr) uintptr { gtkMainQuit(); return 0 })
 

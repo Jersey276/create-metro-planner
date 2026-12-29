@@ -3,8 +3,6 @@ package ui
 import (
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -88,7 +86,6 @@ func (a *app) swap(db *store.DB, name string) {
 	a.db, a.current = db, name
 }
 
-// close releases the open project.
 func (a *app) close() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -107,7 +104,7 @@ func (a *app) importSave(path string) (int64, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	name := projectName(path)
+	name := store.ProjectName(path)
 	db, created := a.db, false
 	if name != a.current || db == nil {
 		var err error
@@ -139,12 +136,4 @@ func (a *app) withDB(f func(db *store.DB) error) error {
 		return errNoProject
 	}
 	return f(a.db)
-}
-
-// projectName is the project a save imports into: its folder name, which the player recognises.
-func projectName(savePath string) string { return filepath.Base(filepath.Clean(savePath)) }
-
-func fileExists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
 }

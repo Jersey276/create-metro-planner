@@ -13,6 +13,4 @@
 // et les requêtes de la page passent par un schéma d'URI « app » que WebKit
 // confie à un callback Go. Si ces bibliothèques manquent, Run rend
 // ErrWebKitMissing, qui donne la commande d'installation.
-//
-// Voir l'écart E-18 du lot 2.
 package window

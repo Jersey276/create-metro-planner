@@ -36,3 +36,12 @@ const (
 	ModNumismatic = "numismatics"
 	ModInteriors  = "interiors"
 )
+
+// Used reports whether a function of the tool depends on the mod.
+func (m Mod) Used() bool {
+	switch m.ID {
+	case ModCreate, ModNavigator, ModRailways, ModElectro, ModNumismatic, ModInteriors:
+		return true
+	}
+	return false
+}
