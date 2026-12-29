@@ -3,10 +3,12 @@ package store
 import (
 	"database/sql"
 	_ "embed"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 
 	_ "modernc.org/sqlite" // pilote SQLite en Go pur, sans cgo
 )
@@ -104,13 +106,68 @@ func (db *DB) applySchema(ddl string) error {
 	return nil
 }
 
-// Open opens an existing project file.
+// ErrOutdatedSchema is returned for a project file built by another schema version.
+var ErrOutdatedSchema = errors.New("fichier projet d'une autre version du schéma : il faut le recréer, la migration n'existant pas encore")
+
+// ErrNotAProject is returned for a file that is not a project file.
+var ErrNotAProject = errors.New("ce fichier n'est pas un fichier projet")
+
+// Open opens an existing project file, refusing one this version cannot read.
 func Open(path string) (*DB, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, fmt.Errorf("store: %s : %w", path, err)
 	}
-	return open(path)
+	db, err := open(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := db.checkSchema(); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("store: %s : %w", filepath.Base(path), err)
+	}
+	return db, nil
 }
+
+// checkSchema compares the file with the embedded schema.
+//
+// meta.schema_version n'est écrit qu'au premier import : un projet créé mais
+// jamais importé se juge à ses tables, qui doivent toutes exister.
+func (db *DB) checkSchema() error {
+	var v int
+	err := db.sql.QueryRow(`SELECT schema_version FROM meta WHERE id = 1`).Scan(&v)
+	switch {
+	case err == nil && v != SchemaVersion:
+		return fmt.Errorf("%w (schéma %d, cet outil lit le schéma %d)", ErrOutdatedSchema, v, SchemaVersion)
+	case err == nil:
+		return nil
+	case !errors.Is(err, sql.ErrNoRows):
+		return ErrNotAProject
+	}
+	rows, err := db.sql.Query(`SELECT name FROM sqlite_master WHERE type = 'table'`)
+	if err != nil {
+		return fmt.Errorf("lecture des tables : %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	have := map[string]bool{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return fmt.Errorf("lecture des tables : %w", err)
+		}
+		have[name] = true
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("lecture des tables : %w", err)
+	}
+	for _, m := range tableName.FindAllStringSubmatch(schemaSQL, -1) {
+		if !have[m[1]] {
+			return fmt.Errorf("%w (table %s absente)", ErrOutdatedSchema, m[1])
+		}
+	}
+	return nil
+}
+
+var tableName = regexp.MustCompile(`(?m)^CREATE TABLE (\w+)`)
 
 // open connects to path with the pragmas the schema relies on.
 func open(path string) (*DB, error) {

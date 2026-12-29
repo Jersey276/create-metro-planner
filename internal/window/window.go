@@ -19,3 +19,6 @@ Installez-le, puis relancez metro-planner :
 
 // ErrNoDisplay is returned on Linux when no graphical display is available.
 var ErrNoDisplay = errors.New("aucun affichage graphique : la fenêtre ne peut pas s'ouvrir (DISPLAY et WAYLAND_DISPLAY absents ?)")
+
+// ErrWebKitTooOld is returned on Linux when WebKit2GTK or GLib lacks a function the window needs.
+var ErrWebKitTooOld = errors.New("WebKit2GTK 4.1 est trop ancien : la version 2.40 ou plus récente est nécessaire, avec GLib 2.68")

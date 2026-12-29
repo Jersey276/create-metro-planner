@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Jersey276/create-metro-planner/internal/model"
 	"github.com/Jersey276/create-metro-planner/internal/store"
@@ -17,6 +18,7 @@ import (
 // fakeSaves imports by writing directly what sync would: the interface is
 // tested without reading a save, which it may not do anyway.
 type fakeSaves struct {
+	panics  bool
 	fail    error
 	started chan struct{} // fermé quand un import commence, si non nul
 	release chan struct{} // attendu avant de rendre la main, si non nul
@@ -26,6 +28,9 @@ type fakeSaves struct {
 func (f *fakeSaves) Root() string { return "/saves" }
 
 func (f *fakeSaves) Find() ([]SaveDir, error) {
+	if f.panics {
+		panic("lecture impossible")
+	}
 	return []SaveDir{{Name: "Midway", Path: "/saves/Midway"}}, nil
 }
 
@@ -179,5 +184,45 @@ func TestOpeningAProjectOutsideTheFolderIsRefused(t *testing.T) {
 	s := start(t, Options{Saves: &fakeSaves{}})
 	if code := call(t, s, "api/project", map[string]string{"name": "../ailleurs"}, nil); code != http.StatusBadRequest {
 		t.Errorf("code %d, attendu 400", code)
+	}
+}
+
+// Une lecture en cours tient le verrou du projet, mais n'est pas un import :
+// elle ne doit faire refuser ni un import ni un changement de projet.
+func TestAReadInProgressDoesNotLookLikeAnImport(t *testing.T) {
+	a := &app{folder: store.Folder{Dir: t.TempDir()}, saves: &fakeSaves{}}
+	if _, err := a.importSave("/saves/Midway"); err != nil {
+		t.Fatalf("import initial : %v", err)
+	}
+	duringRead := func(what string, action func() error) {
+		reading, release := make(chan struct{}), make(chan struct{})
+		go func() {
+			_ = a.withDB(func(*store.DB) error { close(reading); <-release; return nil })
+		}()
+		<-reading
+		done := make(chan error)
+		go func() { done <- action() }()
+		// Le temps que l'action bute sur le verrou de la lecture : sans cela,
+		// la lecture finirait avant et le test ne prouverait rien.
+		time.Sleep(50 * time.Millisecond)
+		close(release)
+		if err := <-done; err != nil {
+			t.Errorf("%s pendant une lecture : %v", what, err)
+		}
+	}
+	duringRead("import", func() error { _, err := a.importSave("/saves/Midway"); return err })
+	duringRead("changement de projet", func() error { return a.open("Midway") })
+	a.close()
+}
+
+// La fenêtre appelle l'interface en mémoire, sans le filet de net/http : une
+// panique doit devenir une erreur 500, et l'interface continuer à répondre.
+func TestAPanicBecomesAnInternalError(t *testing.T) {
+	s := start(t, Options{Saves: &fakeSaves{panics: true}})
+	if code := call(t, s, "api/saves", nil, nil); code != http.StatusInternalServerError {
+		t.Errorf("code %d, attendu 500", code)
+	}
+	if code := call(t, s, "api/state", nil, nil); code != http.StatusOK {
+		t.Errorf("après la panique : code %d, attendu 200", code)
 	}
 }

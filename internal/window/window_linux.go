@@ -2,9 +2,9 @@ package window
 
 import (
 	"bytes"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"runtime"
 	"sync"
 	"unsafe"
@@ -57,59 +57,89 @@ var (
 	bindErr  error
 )
 
-// bind loads GTK and WebKit. Any missing library means WebKit is not installed.
+// bind loads GTK and WebKit once.
 func bind() error {
 	bindOnce.Do(func() {
-		libs := map[string]uintptr{}
-		for _, name := range []string{
-			"libgtk-3.so.0", "libgobject-2.0.so.0", "libglib-2.0.so.0",
-			"libgio-2.0.so.0", "libwebkit2gtk-4.1.so.0",
-		} {
-			h, err := purego.Dlopen(name, purego.RTLD_NOW|purego.RTLD_GLOBAL)
-			if err != nil {
-				bindErr = ErrWebKitMissing
-				return
-			}
-			libs[name] = h
-		}
-		gtk, gobj, glib := libs["libgtk-3.so.0"], libs["libgobject-2.0.so.0"], libs["libglib-2.0.so.0"]
-		gio, wk := libs["libgio-2.0.so.0"], libs["libwebkit2gtk-4.1.so.0"]
-
-		purego.RegisterLibFunc(&gtkInitCheck, gtk, "gtk_init_check")
-		purego.RegisterLibFunc(&gtkWindowNew, gtk, "gtk_window_new")
-		purego.RegisterLibFunc(&gtkWindowSetTitle, gtk, "gtk_window_set_title")
-		purego.RegisterLibFunc(&gtkWindowSetSize, gtk, "gtk_window_set_default_size")
-		purego.RegisterLibFunc(&gtkContainerAdd, gtk, "gtk_container_add")
-		purego.RegisterLibFunc(&gtkWidgetShowAll, gtk, "gtk_widget_show_all")
-		purego.RegisterLibFunc(&gtkMain, gtk, "gtk_main")
-		purego.RegisterLibFunc(&gtkMainQuit, gtk, "gtk_main_quit")
-		purego.RegisterLibFunc(&gSignalConnectData, gobj, "g_signal_connect_data")
-		purego.RegisterLibFunc(&gObjectRef, gobj, "g_object_ref")
-		purego.RegisterLibFunc(&gObjectUnref, gobj, "g_object_unref")
-		purego.RegisterLibFunc(&gIdleAdd, glib, "g_idle_add")
-		purego.RegisterLibFunc(&gMemdup2, glib, "g_memdup2")
-		purego.RegisterLibFunc(&gMemStreamNew, gio, "g_memory_input_stream_new_from_data")
-		purego.RegisterLibFunc(&gInputStreamReadAll, gio, "g_input_stream_read_all")
-		if gFree, bindErr = purego.Dlsym(glib, "g_free"); bindErr != nil {
-			return
-		}
-
-		purego.RegisterLibFunc(&wkContextDefault, wk, "webkit_web_context_get_default")
-		purego.RegisterLibFunc(&wkRegisterScheme, wk, "webkit_web_context_register_uri_scheme")
-		purego.RegisterLibFunc(&wkSecurityManager, wk, "webkit_web_context_get_security_manager")
-		purego.RegisterLibFunc(&wkSchemeCORS, wk, "webkit_security_manager_register_uri_scheme_as_cors_enabled")
-		purego.RegisterLibFunc(&wkSchemeSecure, wk, "webkit_security_manager_register_uri_scheme_as_secure")
-		purego.RegisterLibFunc(&wkViewNewWithCtx, wk, "webkit_web_view_new_with_context")
-		purego.RegisterLibFunc(&wkViewLoadURI, wk, "webkit_web_view_load_uri")
-		purego.RegisterLibFunc(&wkReqURI, wk, "webkit_uri_scheme_request_get_uri")
-		purego.RegisterLibFunc(&wkReqMethod, wk, "webkit_uri_scheme_request_get_http_method")
-		purego.RegisterLibFunc(&wkReqBody, wk, "webkit_uri_scheme_request_get_http_body")
-		purego.RegisterLibFunc(&wkRespNew, wk, "webkit_uri_scheme_response_new")
-		purego.RegisterLibFunc(&wkRespSetStatus, wk, "webkit_uri_scheme_response_set_status")
-		purego.RegisterLibFunc(&wkRespSetType, wk, "webkit_uri_scheme_response_set_content_type")
-		purego.RegisterLibFunc(&wkReqFinish, wk, "webkit_uri_scheme_request_finish_with_response")
+		bindErr = load([]string{gtkLib, gobjectLib, glibLib, gioLib, webkitLib}, symbols)
 	})
 	return bindErr
+}
+
+// symbol is a C function to bind; a nil fn keeps the bare address (g_free).
+type symbol struct {
+	fn        any
+	lib, name string
+}
+
+// load opens the libraries and binds the symbols. A missing library means
+// WebKit is not installed; a missing function, that it is too old.
+//
+// Chaque symbole est cherché avant d'être lié : RegisterLibFunc panique sur un
+// symbole absent, et une distribution ancienne afficherait une pile Go au lieu
+// du message.
+func load(names []string, syms []symbol) error {
+	libs := map[string]uintptr{}
+	for _, name := range names {
+		h, err := purego.Dlopen(name, purego.RTLD_NOW|purego.RTLD_GLOBAL)
+		if err != nil {
+			return ErrWebKitMissing
+		}
+		libs[name] = h
+	}
+	for _, s := range syms {
+		addr, err := purego.Dlsym(libs[s.lib], s.name)
+		if err != nil {
+			return fmt.Errorf("%w (%s absent de %s)", ErrWebKitTooOld, s.name, s.lib)
+		}
+		if s.fn == nil {
+			gFree = addr
+			continue
+		}
+		purego.RegisterFunc(s.fn, addr)
+	}
+	return nil
+}
+
+const (
+	gtkLib     = "libgtk-3.so.0"
+	gobjectLib = "libgobject-2.0.so.0"
+	glibLib    = "libglib-2.0.so.0"
+	gioLib     = "libgio-2.0.so.0"
+	webkitLib  = "libwebkit2gtk-4.1.so.0"
+)
+
+// symbols lists what the window needs.
+var symbols = []symbol{
+	{&gtkInitCheck, gtkLib, "gtk_init_check"},
+	{&gtkWindowNew, gtkLib, "gtk_window_new"},
+	{&gtkWindowSetTitle, gtkLib, "gtk_window_set_title"},
+	{&gtkWindowSetSize, gtkLib, "gtk_window_set_default_size"},
+	{&gtkContainerAdd, gtkLib, "gtk_container_add"},
+	{&gtkWidgetShowAll, gtkLib, "gtk_widget_show_all"},
+	{&gtkMain, gtkLib, "gtk_main"},
+	{&gtkMainQuit, gtkLib, "gtk_main_quit"},
+	{&gSignalConnectData, gobjectLib, "g_signal_connect_data"},
+	{&gObjectRef, gobjectLib, "g_object_ref"},
+	{&gObjectUnref, gobjectLib, "g_object_unref"},
+	{&gIdleAdd, glibLib, "g_idle_add"},
+	{&gMemdup2, glibLib, "g_memdup2"},
+	{nil, glibLib, "g_free"},
+	{&gMemStreamNew, gioLib, "g_memory_input_stream_new_from_data"},
+	{&gInputStreamReadAll, gioLib, "g_input_stream_read_all"},
+	{&wkContextDefault, webkitLib, "webkit_web_context_get_default"},
+	{&wkRegisterScheme, webkitLib, "webkit_web_context_register_uri_scheme"},
+	{&wkSecurityManager, webkitLib, "webkit_web_context_get_security_manager"},
+	{&wkSchemeCORS, webkitLib, "webkit_security_manager_register_uri_scheme_as_cors_enabled"},
+	{&wkSchemeSecure, webkitLib, "webkit_security_manager_register_uri_scheme_as_secure"},
+	{&wkViewNewWithCtx, webkitLib, "webkit_web_view_new_with_context"},
+	{&wkViewLoadURI, webkitLib, "webkit_web_view_load_uri"},
+	{&wkReqURI, webkitLib, "webkit_uri_scheme_request_get_uri"},
+	{&wkReqMethod, webkitLib, "webkit_uri_scheme_request_get_http_method"},
+	{&wkReqBody, webkitLib, "webkit_uri_scheme_request_get_http_body"},
+	{&wkRespNew, webkitLib, "webkit_uri_scheme_response_new"},
+	{&wkRespSetStatus, webkitLib, "webkit_uri_scheme_response_set_status"},
+	{&wkRespSetType, webkitLib, "webkit_uri_scheme_response_set_content_type"},
+	{&wkReqFinish, webkitLib, "webkit_uri_scheme_request_finish_with_response"},
 }
 
 // answered is a handler's response waiting for the GTK thread.
@@ -132,10 +162,7 @@ type bridge struct {
 
 // onRequest runs on the GTK thread for every app:// request of the page.
 func (b *bridge) onRequest(req, _ uintptr) uintptr {
-	u, err := url.Parse(wkReqURI(req))
-	if err != nil {
-		u = &url.URL{Path: "/"}
-	}
+	uri := wkReqURI(req)
 	method := wkReqMethod(req)
 	if method == "" {
 		method = http.MethodGet
@@ -144,16 +171,28 @@ func (b *bridge) onRequest(req, _ uintptr) uintptr {
 	gObjectRef(req) // la requête doit survivre jusqu'à la réponse, différée
 
 	go func() {
-		w := httptest.NewRecorder()
-		b.h.ServeHTTP(w, httptest.NewRequest(method, u.RequestURI(), bytes.NewReader(body)))
+		a := b.serve(method, uri, body)
+		a.req = req
 		b.mu.Lock()
 		b.next++
 		id := b.next
-		b.pending[id] = answered{req: req, code: w.Code, typ: w.Header().Get("Content-Type"), body: w.Body.Bytes()}
+		b.pending[id] = a
 		b.mu.Unlock()
 		gIdleAdd(b.finish, id)
 	}()
 	return 0
+}
+
+// serve runs the handler. An address it cannot parse gets a 400: the page must
+// always receive an answer, or it would wait forever.
+func (b *bridge) serve(method, uri string, body []byte) answered {
+	r, err := http.NewRequest(method, uri, bytes.NewReader(body))
+	if err != nil {
+		return answered{code: http.StatusBadRequest, typ: "text/plain; charset=utf-8", body: []byte(err.Error())}
+	}
+	w := httptest.NewRecorder()
+	b.h.ServeHTTP(w, r)
+	return answered{code: w.Code, typ: w.Header().Get("Content-Type"), body: w.Body.Bytes()}
 }
 
 // onFinish runs on the GTK thread and answers one pending request.

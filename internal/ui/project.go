@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Jersey276/create-metro-planner/internal/model"
 	"github.com/Jersey276/create-metro-planner/internal/store"
@@ -41,14 +42,17 @@ var errNoProject = errors.New("aucun projet ouvert")
 // app is the interface's state: the project folder and the open project.
 //
 // mu est tenu pendant tout un import : les vues attendent sa fin plutôt que de
-// lire une base en pleine reconstruction, et un second import est refusé.
+// lire une base en pleine reconstruction. importing, distinct de mu, signale
+// l'import en cours : une simple lecture tient aussi mu, et ne doit pas faire
+// refuser un import ou un changement de projet.
 type app struct {
 	folder store.Folder
 	saves  Saves
 
-	mu      sync.Mutex
-	db      *store.DB
-	current string
+	importing atomic.Bool
+	mu        sync.Mutex
+	db        *store.DB
+	current   string
 }
 
 // openLatest opens the most recently modified project, so a restart lands where the player left.
@@ -63,9 +67,10 @@ func (a *app) openLatest() error {
 
 // open switches to the existing project name.
 func (a *app) open(name string) error {
-	if !a.mu.TryLock() {
+	if a.importing.Load() {
 		return errBusy
 	}
+	a.mu.Lock()
 	defer a.mu.Unlock()
 	db, err := a.folder.Open(name)
 	if err != nil {
@@ -95,9 +100,11 @@ func (a *app) close() {
 // Un projet créé pour l'occasion est effacé si son premier import échoue : il
 // resterait sinon dans le menu, vide, sans rien dire de la sauvegarde.
 func (a *app) importSave(path string) (int64, error) {
-	if !a.mu.TryLock() {
+	if !a.importing.CompareAndSwap(false, true) {
 		return 0, errBusy
 	}
+	defer a.importing.Store(false)
+	a.mu.Lock()
 	defer a.mu.Unlock()
 
 	name := projectName(path)
