@@ -49,3 +49,15 @@ func TestCheckPlacesAnUnknownField(t *testing.T) {
 		t.Errorf("champ inconnu placé en %d:%d, attendu ligne 3", issues[0].Line, issues[0].Column)
 	}
 }
+
+// Un fichier enregistré avec une marque d'ordre des octets, comme le font des
+// éditeurs Windows, se lit comme sans elle.
+func TestCheckIgnoresAByteOrderMark(t *testing.T) {
+	f, issues := exchange.Check([]byte("\xef\xbb\xbfversion_format: 1\nreseaux:\n  - nom: Métro\n    couleur: rouge\n"))
+	if f == nil || len(f.Networks) != 1 {
+		t.Fatalf("fichier non lu : %+v", issues)
+	}
+	if len(issues) != 1 || issues[0].Line != 4 || issues[0].Column != 14 {
+		t.Errorf("anomalies = %+v, attendu la couleur en 4:14", issues)
+	}
+}

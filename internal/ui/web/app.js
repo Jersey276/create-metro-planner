@@ -168,7 +168,7 @@ function exchangeView(ex) {
     ex.exists && ex.edited && h("p", { class: "alerte" },
       "⚠ Le fichier a été modifié depuis le dernier échange : réimportez-le pour garder ces modifications."),
     h("div", { class: "ligne" },
-      h("button", { type: "button", onclick: () => exportEntered(ex) }, "Exporter"),
+      h("button", { type: "button", onclick: exportEntered }, "Exporter"),
       h("button", { type: "button", disabled: !ex.exists, onclick: openReimport }, "Réimporter")),
     ex.history.length > 0 ? h("table", { class: "compte" },
       h("tbody", {}, ex.history.map((e) =>
@@ -190,13 +190,17 @@ function ask(text, label) {
   return new Promise((resolve) => d.addEventListener("close", () => resolve(d.returnValue === "oui"), { once: true }));
 }
 
-async function exportEntered(ex) {
-  if (ex.exists && ex.edited &&
-      !await ask("Le fichier a été modifié depuis le dernier échange. L'exporter de nouveau effacera ces modifications.", "Écraser")) {
-    return;
-  }
+// exportEntered lets the server tell an edited file apart: la carte affichée a
+// pu être dessinée avant que le joueur retouche le fichier.
+async function exportEntered() {
   try {
-    await api("/api/export", {});
+    try {
+      await api("/api/export", {});
+    } catch (err) {
+      if (err.status !== 412) throw err;
+      if (!await ask(err.message, "Écraser")) return;
+      await api("/api/export", { overwrite: true });
+    }
     await refresh();
   } catch (err) {
     alert(err.message);

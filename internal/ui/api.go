@@ -184,6 +184,8 @@ func fail(w http.ResponseWriter, err error) {
 		code = http.StatusConflict
 	case errors.Is(err, errNoProject), errors.Is(err, errNoImport), errors.Is(err, errNoExchange), errors.Is(err, fs.ErrNotExist):
 		code = http.StatusNotFound
+	case errors.Is(err, errEdited):
+		code = http.StatusPreconditionFailed
 	case errors.Is(err, store.ErrBadProjectName):
 		code = http.StatusBadRequest
 	case errors.Is(err, exchange.ErrRejected):

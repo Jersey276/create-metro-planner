@@ -104,3 +104,31 @@ func TestABrokenFileIsRefusedAndPlaced(t *testing.T) {
 		t.Errorf("réimport d'un fichier changé depuis sa vérification : code %d, attendu 409", code)
 	}
 }
+
+// Un export par-dessus un fichier retouché attend l'accord du joueur, même si
+// la carte affichée ne savait pas encore le fichier retouché.
+func TestExportAsksBeforeOverwritingAnEditedFile(t *testing.T) {
+	s, path := startImported(t)
+	call(t, s, "api/export", map[string]string{}, nil)
+
+	edited := "# retouché à la main\nversion_format: 1\n"
+	if err := os.WriteFile(path, []byte(edited), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	later := time.Now().Add(2 * time.Second)
+	if err := os.Chtimes(path, later, later); err != nil {
+		t.Fatal(err)
+	}
+	if code := call(t, s, "api/export", map[string]string{}, nil); code != http.StatusPreconditionFailed {
+		t.Errorf("export sur un fichier retouché : code %d, attendu 412", code)
+	}
+	if data, _ := os.ReadFile(path); string(data) != edited {
+		t.Error("le fichier retouché a été écrasé sans accord")
+	}
+	if code := call(t, s, "api/export", map[string]bool{"overwrite": true}, nil); code != http.StatusOK {
+		t.Errorf("export confirmé : code %d", code)
+	}
+	if data, _ := os.ReadFile(path); string(data) == edited {
+		t.Error("l'export confirmé n'a pas écrit le fichier")
+	}
+}

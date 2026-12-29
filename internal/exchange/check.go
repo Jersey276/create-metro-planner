@@ -1,6 +1,7 @@
 package exchange
 
 import (
+	"bytes"
 	"errors"
 	"strings"
 
@@ -12,6 +13,9 @@ import (
 // Check reads and validates an exchange file, every issue placed at its line
 // and column. The file is nil when it could not be read at all.
 func Check(data []byte) (*File, []Issue) {
+	// Des éditeurs Windows ajoutent une marque d'ordre des octets, que le lecteur
+	// YAML prendrait pour le début de la première clé.
+	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
 	f, err := Parse(data)
 	if err != nil {
 		issue := Issue{Severity: "error", Message: err.Error()}

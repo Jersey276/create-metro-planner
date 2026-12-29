@@ -62,16 +62,32 @@ var errNoExchange = errors.New("aucun fichier d'échange, exportez d'abord les d
 // errStale is returned for a reimport of a file changed since its check.
 var errStale = errors.New("le fichier a changé depuis la vérification : vérifiez-le de nouveau")
 
+// errEdited is returned for an export over a file edited since the last
+// exchange, until the player confirms it.
+var errEdited = errors.New("le fichier a été modifié depuis le dernier échange : l'exporter de nouveau effacera ces modifications")
+
 func (a *app) getExchange(w http.ResponseWriter, _ *http.Request) {
 	replyDB(a, w, func(db *store.DB) (*ExchangeState, error) { return a.exchangeState(db) })
 }
 
-func (a *app) postExport(w http.ResponseWriter, _ *http.Request) {
+func (a *app) postExport(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Overwrite bool `json:"overwrite"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
 	replyDB(a, w, func(db *store.DB) (*ExchangeState, error) {
-		path, err := a.folder.ExchangePath(a.current)
+		// Décidé au moment de l'export, et non d'après la carte affichée : le
+		// joueur a pu retoucher le fichier depuis qu'elle a été dessinée.
+		st, err := a.exchangeState(db)
 		if err != nil {
 			return nil, err
 		}
+		if st.Edited && st.Exists && !req.Overwrite {
+			return nil, errEdited
+		}
+		path := st.Path
 		f, err := exchange.Export(db.SQL())
 		if err != nil {
 			return nil, err
