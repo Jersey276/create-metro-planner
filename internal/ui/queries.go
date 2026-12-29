@@ -193,8 +193,8 @@ var errNoImport = errors.New("aucun import dans ce projet")
 
 // readReport reads the report of import id, or of the last import when id is 0.
 //
-// Le nom est relu en base ; celui d'une entité retirée, qui n'y est plus, vient
-// du rapport.
+// Le nom est relu en base, où le nom saisi d'une ligne survit à son retrait ;
+// sinon, celui d'une entité retirée vient du rapport.
 func readReport(db *sql.DB, id int64) (*Report, error) {
 	r := &Report{Changes: []Changed{}, Conflicts: []Conflict{}}
 	err := db.QueryRow(`
@@ -215,7 +215,8 @@ func readReport(db *sql.DB, id int64) (*Report, error) {
 		       COALESCE(c.field, ''), COALESCE(c.old_value, ''), COALESCE(c.new_value, ''),
 		       COALESCE(CASE c.entity_type
 		           WHEN 'station' THEN (SELECT name FROM extrait_station WHERE uuid = c.entity_uuid)
-		           WHEN 'line'    THEN (SELECT name FROM vue_line WHERE uuid = c.entity_uuid)
+		           WHEN 'line'    THEN COALESCE((SELECT name FROM vue_line WHERE uuid = c.entity_uuid),
+		                                 (SELECT display_name FROM saisi_line WHERE line_uuid = c.entity_uuid))
 		           WHEN 'train'   THEN (SELECT name FROM extrait_train WHERE uuid = c.entity_uuid)
 		       END, '')
 		  FROM sync_change c
@@ -232,10 +233,8 @@ func readReport(db *sql.DB, id int64) (*Report, error) {
 			return nil, fmt.Errorf("lecture du rapport : %w", err)
 		}
 		switch c.Change {
-		case "added":
-			c.Name = cmp.Or(c.Name, f.New)
-		case "removed":
-			c.Name = f.Old
+		case "added", "removed":
+			c.Name = cmp.Or(c.Name, f.New, f.Old)
 		case "modified":
 			// Les champs d'une même entité se suivent : sync les écrit triés par UUID.
 			if n := len(r.Changes); n > 0 && r.Changes[n-1].UUID == c.UUID && r.Changes[n-1].Change == "modified" {
@@ -258,7 +257,9 @@ func readReport(db *sql.DB, id int64) (*Report, error) {
 func readPendingConflicts(db *sql.DB) ([]Conflict, error) {
 	return queryAll(db, "des conflits", `
 		SELECT k.id, k.import_id, k.entity_type, k.entity_uuid, k.reason,
-		       COALESCE((SELECT c.old_value FROM sync_change c
+		       COALESCE(CASE k.entity_type WHEN 'line' THEN
+		                    (SELECT display_name FROM saisi_line WHERE line_uuid = k.entity_uuid) END,
+		                (SELECT c.old_value FROM sync_change c
 		                  WHERE c.entity_type = k.entity_type AND c.entity_uuid = k.entity_uuid
 		                    AND c.change_type = 'removed'
 		                  ORDER BY c.import_id DESC LIMIT 1), '')

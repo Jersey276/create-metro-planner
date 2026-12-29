@@ -35,7 +35,7 @@ func (s saves) Inspect(path string) ([]model.Mod, error) {
 	if err := checkSave(path); err != nil {
 		return nil, err
 	}
-	return mods.Detect(path)
+	return mods.Declared(path)
 }
 
 func (s saves) Import(db *store.DB, path string) (int64, error) {

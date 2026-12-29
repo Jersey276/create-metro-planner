@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 
 	_ "modernc.org/sqlite" // pilote SQLite en Go pur, sans cgo
 )
@@ -22,7 +21,8 @@ import (
 //go:embed schema.sql
 var schemaSQL string
 
-// SchemaVersion is the version of the embedded schema, written to meta.
+// SchemaVersion is the version of the embedded schema, written to the file's
+// user_version at creation and to meta at each import.
 //
 // Elle change dès qu'une migration devient nécessaire pour relire un fichier
 // existant : ajout d'une table, d'une colonne NOT NULL, changement de contrainte.
@@ -100,6 +100,10 @@ func (db *DB) applySchema(ddl string) error {
 	if _, err := tx.Exec(ddl); err != nil {
 		return fmt.Errorf("store: application du schéma : %w", err)
 	}
+	// PRAGMA n'accepte pas de paramètre lié.
+	if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", SchemaVersion)); err != nil {
+		return fmt.Errorf("store: version du schéma : %w", err)
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("store: validation du schéma : %w", err)
 	}
@@ -128,46 +132,29 @@ func Open(path string) (*DB, error) {
 	return db, nil
 }
 
-// checkSchema compares the file with the embedded schema.
+// checkSchema compares the file's user_version with the embedded schema.
 //
-// meta.schema_version n'est écrit qu'au premier import : un projet créé mais
-// jamais importé se juge à ses tables, qui doivent toutes exister.
+// Un fichier à 0 a été construit avant que la version y soit écrite, ou n'est
+// pas un projet : la table meta les distingue.
 func (db *DB) checkSchema() error {
 	var v int
-	err := db.sql.QueryRow(`SELECT schema_version FROM meta WHERE id = 1`).Scan(&v)
-	switch {
-	case err == nil && v != SchemaVersion:
-		return fmt.Errorf("%w (schéma %d, cet outil lit le schéma %d)", ErrOutdatedSchema, v, SchemaVersion)
-	case err == nil:
+	if err := db.sql.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
+		return fmt.Errorf("lecture de la version du schéma : %w", err)
+	}
+	if v == SchemaVersion {
 		return nil
-	case !errors.Is(err, sql.ErrNoRows):
-		return ErrNotAProject
 	}
-	rows, err := db.sql.Query(`SELECT name FROM sqlite_master WHERE type = 'table'`)
-	if err != nil {
-		return fmt.Errorf("lecture des tables : %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	have := map[string]bool{}
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
+	if v == 0 {
+		var n int
+		if err := db.sql.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'meta'`).Scan(&n); err != nil {
 			return fmt.Errorf("lecture des tables : %w", err)
 		}
-		have[name] = true
-	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("lecture des tables : %w", err)
-	}
-	for _, m := range tableName.FindAllStringSubmatch(schemaSQL, -1) {
-		if !have[m[1]] {
-			return fmt.Errorf("%w (table %s absente)", ErrOutdatedSchema, m[1])
+		if n == 0 {
+			return ErrNotAProject
 		}
 	}
-	return nil
+	return fmt.Errorf("%w (schéma %d, cet outil lit le schéma %d)", ErrOutdatedSchema, v, SchemaVersion)
 }
-
-var tableName = regexp.MustCompile(`(?m)^CREATE TABLE (\w+)`)
 
 // open connects to path with the pragmas the schema relies on.
 func open(path string) (*DB, error) {

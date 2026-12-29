@@ -156,12 +156,13 @@ function summaryView(s) {
 
 // Un mod s'affiche avec ce qui a permis de trancher : « déclaré sans données »
 // est un état normal, qu'il ne faut pas prendre pour une lecture ratée.
-function modsView(mods) {
+// Avant l'import, seuls les mods déclarés sont connus : « sans données » serait faux.
+function modsView(mods, beforeImport) {
   if (mods.length === 0) return h("p", { class: "discret" }, "Aucun mod relevé.");
   const used = mods.filter((m) => m.used);
   const others = mods.filter((m) => !m.used);
   return h("div", {},
-    h("ul", { class: "mods" }, used.map(modItem)),
+    h("ul", { class: "mods" }, used.map((m) => modItem(m, beforeImport))),
     others.length > 0 && h("details", {},
       h("summary", { class: "discret" }, `${others.length} autres mods déclarés, sans usage pour l'outil`),
       h("ul", { class: "mods" }, others.map((m) =>
@@ -169,11 +170,11 @@ function modsView(mods) {
           h("span", { class: "discret" }, m.version || ""))))));
 }
 
-function modItem(m) {
+function modItem(m, beforeImport) {
   return h("li", { class: m.state },
     h("span", { class: "puce" }, m.state === "active" ? "●" : "○"),
     h("strong", {}, m.id), " ", h("span", { class: "discret" }, m.version || ""),
-    h("span", { class: "etat" }, etats[m.state] || m.state),
+    h("span", { class: "etat" }, beforeImport ? "déclaré" : etats[m.state] || m.state),
     m.evidence && h("div", { class: "preuve" }, m.evidence));
 }
 
@@ -223,7 +224,7 @@ async function inspect() {
       h("p", {}, r.exists
         ? `Le projet « ${r.project} » existe : il sera mis à jour, les données saisies conservées.`
         : `Un projet « ${r.project} » sera créé.`),
-      modsView(r.mods));
+      modsView(r.mods, true));
     $("lancer").disabled = false;
   } catch (err) {
     out.replaceChildren(h("p", { class: "erreur" }, err.message));

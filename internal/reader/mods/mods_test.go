@@ -479,3 +479,23 @@ func TestTracksFileIsDecodedOnce(t *testing.T) {
 		t.Errorf("railways = %q après partage, attendu %q", state, model.ModActive)
 	}
 }
+
+// La vérification d'avant import ne décode pas data/ : sur Midway, où Create
+// est actif, elle le dit seulement déclaré, en annonçant la recherche à l'import.
+func TestDeclaredDoesNotProbe(t *testing.T) {
+	mods, err := Declared(saveDir(t, "midway"))
+	if err != nil {
+		t.Fatalf("Declared : %v", err)
+	}
+	if len(mods) != 28 {
+		t.Errorf("mods relevés = %d, attendu 28", len(mods))
+	}
+	for _, m := range mods {
+		if m.State != model.ModDeclared {
+			t.Errorf("%s = %q, attendu declared", m.ID, m.State)
+		}
+		if m.ID == model.ModCreate && !strings.Contains(m.Evidence, "à l'import") {
+			t.Errorf("preuve de create = %q, attendu l'annonce de la recherche à l'import", m.Evidence)
+		}
+	}
+}
