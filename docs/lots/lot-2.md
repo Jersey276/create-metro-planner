@@ -58,7 +58,7 @@ d'entrée, est ajoutée par l'écart E-13.
 | F4 | Compositions, noms et livrées | [#17](https://github.com/Jersey276/create-metro-planner/issues/17) | F3 | ⬜ |
 | F5 | Temps de parcours et incohérences | [#18](https://github.com/Jersey276/create-metro-planner/issues/18) | F1 | ⬜ |
 | F6 | Vues des lignes, trains et trafic potentiel | [#19](https://github.com/Jersey276/create-metro-planner/issues/19) | F1 à F5, F7, F8 | ⬜ |
-| F7 | Point d'entrée : import, export YAML, conflits | *brouillon* | lot 1 | 🟡 **en cours** — F7a (accueil, import, rapport) sur `feat/2-point-entree`, [PR #33](https://github.com/Jersey276/create-metro-planner/pull/33) · revue de code et simplification passées le 29/12 (D-72 à D-74) ; F7b et F7c à suivre (D-66) |
+| F7 | Point d'entrée : import, export YAML, conflits | *brouillon* | lot 1 | 🟡 **en cours** — F7a (accueil, import, rapport) livrée : [PR #33](https://github.com/Jersey276/create-metro-planner/pull/33) fusionnée le 29/12 (D-72 à D-74) ; F7b et F7c à suivre (D-66) |
 | F8 | Rattachement des quais aux groupes de gares (E-17) | *à créer* | F1 | ⬜ |
 
 #### Ce qui peut avancer en parallèle
@@ -240,16 +240,16 @@ plutôt que les relevés du lot 0, puis sur `Midway`.
 | R-12 quinquies | — | Réimport d'un YAML erroné, **à la main** | Rejet avec l'emplacement de l'erreur | F7 | ⬜ |
 | R-28 | — | Aller-retour YAML sur `Midway` après casse volontaire | Ligne et colonne des erreurs ; fichier corrigé revenu à l'identique | F7 | ⬜ |
 | R-58 | — | Trancher un conflit `pending` depuis l'interface | Le choix est enregistré, le conflit n'est pas réinscrit à l'import suivant (D-46) | F7 | ⬜ |
-| R-62 | — | Premier import de `Elderland` puis de `Midway` depuis l'interface, dossier `saves` désigné par `-saves` | Les deux sauvegardes proposées ; mods déclarés relevés avant l'import ; un projet par map dans le dossier de projets ; rapport « premier import » ; accueil : 113 quais, 12 lignes (10 actives, 2 historiques), 38 trains dont 8 sans ligne pour `Midway` | F7 | ⬜ — tests : `TestImportThroughTheInterface`, `TestImportCreatesTheProjectAndReportsChanges` |
-| R-63 | — | Réimport de `Midway` sans changement | Rapport vide, aucune donnée saisie touchée | F7 | ⬜ — test : `TestImportThroughTheInterface` |
-| R-64 | — | Chemin sans `level.dat`, puis import qui échoue | Refus avec un message ; aucun projet vide laissé dans le menu | F7 | ⬜ — tests : `TestImportThroughTheInterface`, `TestAFailedFirstImportLeavesNoProject` |
-| R-65 | — | Fermer puis relancer l'outil ; changer de projet depuis le bandeau | Le dernier projet est rouvert ; l'accueil suit le projet choisi | F7 | ⬜ |
-| R-66 | — | Lancer l'exécutable sous Windows, puis sous Linux | L'outil s'ouvre dans sa propre fenêtre, sans navigateur ni port réseau ; un import depuis la fenêtre aboutit (E-18) | F7 | ⬜ — tests : `-selftest`, `TestWindowRoundTrip` (Linux en CI, Windows à la main) |
-| R-67 | — | Lancer l'exécutable sur un Linux sans WebKit2GTK 4.1 | Refus de démarrer, avec la commande d'installation | F7 | ⬜ — vérifié le 29/12 dans un conteneur Debian 13 |
+| R-62 | — | Premier import de `Elderland` puis de `Midway` depuis l'interface, dossier `saves` désigné par `-saves` | Les deux sauvegardes proposées ; mods déclarés relevés avant l'import ; un projet par map dans le dossier de projets ; rapport « premier import » ; accueil : 113 quais, 12 lignes (10 actives, 2 historiques), 38 trains dont 8 sans ligne pour `Midway` | F7 | ✅ 29/12 — recette manuelle (PR #33) ; tests : `TestImportThroughTheInterface`, `TestImportCreatesTheProjectAndReportsChanges` |
+| R-63 | — | Réimport de `Midway` sans changement | Rapport vide, aucune donnée saisie touchée | F7 | ✅ 29/12 — recette manuelle (PR #33) ; test : `TestImportThroughTheInterface` |
+| R-64 | — | Chemin sans `level.dat`, puis import qui échoue | Refus avec un message ; aucun projet vide laissé dans le menu | F7 | ✅ 29/12 — recette manuelle (PR #33) ; tests : `TestImportThroughTheInterface`, `TestAFailedFirstImportLeavesNoProject` |
+| R-65 | — | Fermer puis relancer l'outil ; changer de projet depuis le bandeau | Le dernier projet est rouvert ; l'accueil suit le projet choisi | F7 | ✅ 29/12 — recette manuelle (PR #33) |
+| R-66 | — | Lancer l'exécutable sous Windows, puis sous Linux | L'outil s'ouvre dans sa propre fenêtre, sans navigateur ni port réseau ; un import depuis la fenêtre aboutit (E-18) | F7 | ✅ 29/12 — recette manuelle (PR #33) ; tests : `-selftest`, `TestWindowRoundTrip` (Linux en CI, Windows à la main) |
+| R-67 | — | Lancer l'exécutable sur un Linux sans WebKit2GTK 4.1 | Refus de démarrer, avec la commande d'installation | F7 | ✅ 29/12 — recette manuelle (PR #33) ; vérifié aussi dans un conteneur Debian 13 |
 | R-59 | — | Groupes de gares de `Midway` | Chaque membre est relié à **tous** les quais de son nom : Kalington compte ses 7 quais, dont les deux blocs de « platform D » et de « platform E » | F8 | ⬜ |
 | R-60 | — | Membre de groupe sans quai correspondant | Conservé avec son nom et `station_uuid` nul, sans faire échouer l'import | F8 | ⬜ |
 | R-61 | — | Réimport sans Navigator | Les rattachements du dernier import sont conservés (D-47) | F8 | ⬜ |
-| R-07 | — | Horodatage des fichiers des deux maps avant et après import complet | **Identique** | toutes | ⬜ |
+| R-07 | — | Horodatage des fichiers des deux maps avant et après import complet | **Identique** | toutes | 🟡 vérifié pour F7 le 29/12 (PR #33) ; à rejouer en fin de lot |
 
 R-07, recette de la règle de lecture seule, se rejoue à chaque fin de lot.
 
