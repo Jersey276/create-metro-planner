@@ -88,15 +88,22 @@ CREATE TABLE extrait_station_group (
 ) STRICT;
 
 -- Un quai dans un groupe, avec son libellé court (« A », « South », « Tram »).
+-- Navigator ne stocke que le nom du quai : un membre est rattaché, à l'import,
+-- à TOUS les quais de ce nom, d'où une ligne par quai. Sans quai correspondant,
+-- il garde son nom et un station_uuid nul, pour être signalé au lieu d'être perdu.
 CREATE TABLE extrait_station_group_member (
     group_uuid     TEXT NOT NULL REFERENCES extrait_station_group(uuid) ON DELETE CASCADE,
     station_uuid   TEXT REFERENCES extrait_station(uuid) ON DELETE CASCADE,
-    -- Navigator ne stocke que le nom du quai : si aucune gare ne correspond, on
-    -- garde le nom pour pouvoir le signaler au lieu de perdre l'information.
     station_name   TEXT NOT NULL,
-    platform_label TEXT,
-    PRIMARY KEY (group_uuid, station_name)
+    platform_label TEXT
 ) STRICT;
+
+-- Clé (groupe, nom, quai) portée par un index et non par PRIMARY KEY : une table
+-- STRICT rend ses colonnes de clé primaire NOT NULL, ce qui interdirait le membre
+-- sans quai. Le ifnull compte ce membre une seule fois, deux NULL étant
+-- distincts pour un index UNIQUE.
+CREATE UNIQUE INDEX idx_station_group_member
+    ON extrait_station_group_member(group_uuid, station_name, ifnull(station_uuid, ''));
 
 -- Autres points d'infrastructure du graphe : aiguillages, heurtoirs, attelages,
 -- ancres de pénalité Navigator. Une seule table, le type distingue.

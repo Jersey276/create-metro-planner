@@ -77,10 +77,6 @@ func parseMembers(g nbt.Compound, groupUUID string) ([]model.StationGroupMember,
 			continue
 		}
 		out = append(out, model.StationGroupMember{
-			// Navigator ne stocke QUE le nom du quai, jamais son UUID : le
-			// rattachement se fait par nom. Tous les membres ne correspondent
-			// pas à une gare connue, d'où station_uuid nullable et
-			// station_name NOT NULL, qui signale l'écart au lieu de le perdre.
 			StationName:   nbt.GetStringOr(m, "", "Name"),
 			PlatformLabel: nbt.GetStringOr(m, "", "Platform"),
 		})
