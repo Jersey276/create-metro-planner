@@ -931,21 +931,21 @@ une corde, qui minore la courbe.
 | Mesure | Elderland | Midway |
 | --- | --- | --- |
 | Arrêts de desserte | 3 | 80 |
-| … dont longueur de trajet établie | 3 (295,9, 949,0 et 1 236,2 blocs) | 64 |
+| … dont longueur de trajet établie | 3 (295,9, 949,0 et 1 236,2 blocs) | 80, dont 16 vers ou depuis des quais homonymes (D-59), pris au plus proche |
 | Passages de trains sur la desserte de leurs lignes | 3 | 378 |
 | … rattachés à une mesure par `schedule_index` | 3 | 378, gare notée par Navigator toujours égale à la destination |
 | … dont trajet mesuré | 1 | 361 (17 à −1) |
 | … non estimables sans vitesse saisie | 2 | 17 |
 
-Les 16 trajets sans longueur de `Midway` sont ceux qui mènent aux 8 arrêts sur quais
-homonymes (D-59) ou qui en partent.
+Avec une moyenne des quais candidats au lieu du plus proche, les deux passages vers
+les deux quais « Beaumarche B4 », éloignés l'un de l'autre, sortaient à 90 blocs/s.
 
-**Contrôle de vraisemblance.** Longueur ÷ durée mesurée, sur les 64 trajets mesurés
-de `Midway` dont la longueur est connue : de 9,0 à 16,6 blocs/s sur les trajets
-courts de tram, de 18 à 28,8 blocs/s ailleurs, médiane vers 23. Sur `Elderland`, le
-seul trajet mesuré donne 22,7 blocs/s. Aucune valeur ne dépasse sensiblement la
-vitesse de pointe par défaut de Create : les parcours reconstruits ne sont pas trop
-courts.
+**Contrôle de vraisemblance.** Longueur ÷ durée mesurée, passage par passage, sur les
+361 passages mesurés de `Midway` : de 9,0 blocs/s sur les trajets courts de tram à
+32,8 blocs/s, moyenne 23,4. 29 passages dépassent 28,8 blocs/s, au-dessus de la
+vitesse de pointe par défaut de Create : réglage de vitesse relevé sur la map, ou
+parcours reconstruit trop long, à vérifier en jeu. Sur `Elderland`, le seul trajet
+mesuré donne 22,7 blocs/s.
 
 **Incohérences.** Seuls les trains sans horaire ressortent : 2 sur `Elderland`, 8 sur
 `Midway`. Aucune destination sans gare, aucun horaire non cyclique, aucune ligne

@@ -100,6 +100,32 @@ func TestLegLengthsFollowTheSchedule(t *testing.T) {
 	}
 }
 
+// Deux quais homonymes sur le graphe du train : la gare reste ouverte, mais le
+// trajet prend le plus proche, et non la moyenne qui compterait le lointain.
+func TestAHomonymLegTakesTheNearestPlatform(t *testing.T) {
+	w := &model.World{
+		Edges: []model.TrackEdge{
+			edge(pos(0, 0), pos(10, 0)), edge(pos(10, 0), pos(20, 0)), edge(pos(20, 0), pos(1000, 0)),
+		},
+		Stations: []model.Station{
+			{UUID: "a", Name: "A", GraphUUID: "g", Track: &model.TrackLocation{From: pos(0, 0), To: pos(10, 0), Offset: 5}},
+			{UUID: "b-near", Name: "B", GraphUUID: "g", Track: &model.TrackLocation{From: pos(10, 0), To: pos(20, 0), Offset: 5}},
+			{UUID: "b-far", Name: "B", GraphUUID: "g", Track: &model.TrackLocation{From: pos(20, 0), To: pos(1000, 0), Offset: 970}},
+		},
+		Trains: []model.Train{{UUID: "t1", GraphUUID: "g", Schedule: cyclic(stop(0, "A"), stop(1, "B"))}},
+	}
+	DeriveLines(w)
+	LegLengths(w)
+
+	b := w.Lines[0].Stops[1]
+	if b.StationUUID != "" {
+		t.Errorf("gare de B = %q, attendu aucune : deux quais y répondent", b.StationUUID)
+	}
+	if b.LegLength == nil || *b.LegLength != 10 {
+		t.Errorf("A → B : %v, attendu 10, vers le quai le plus proche", b.LegLength)
+	}
+}
+
 func TestAWildcardLegHasALength(t *testing.T) {
 	w := &model.World{
 		Edges: []model.TrackEdge{edge(pos(0, 0), pos(10, 0)), edge(pos(10, 0), pos(20, 0))},

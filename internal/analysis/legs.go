@@ -13,7 +13,8 @@ import (
 // La longueur se calcule sur l'horaire entier du train de référence, et non sur
 // la seule desserte de la ligne : l'entrée qui précède le premier arrêt d'une
 // section appartient souvent à une autre ligne du même horaire. Elle reste nulle
-// quand l'une des deux gares n'est pas résolue, ou qu'aucun parcours ne les relie.
+// quand aucun quai ne répond à l'une des deux destinations, ou qu'aucun parcours
+// ne les relie.
 func LegLengths(w *model.World) {
 	net := newNetwork(w.Edges)
 	stations := indexStations(w.Stations)
@@ -37,6 +38,10 @@ func LegLengths(w *model.World) {
 // legsOf measures each leg of a schedule, keyed by the index of its arrival entry.
 //
 // Le premier arrêt d'un horaire non cyclique n'a pas de trajet d'approche.
+// Quand une destination désigne plusieurs quais, la longueur est le plus court
+// des parcours entre quais candidats, comme le reste de l'estimation un
+// minorant : une moyenne compterait un homonyme lointain que le train ne prend
+// pas.
 func (n *network) legsOf(t *model.Train, stations *stationIndex) map[int]*float64 {
 	stops := stopEntries(t.Schedule.Entries)
 	out := map[int]*float64{}
@@ -48,16 +53,28 @@ func (n *network) legsOf(t *model.Train, stations *stationIndex) map[int]*float6
 			}
 			prev = len(stops) - 1
 		}
-		from := resolveStation(stations, stops[prev].Destination, t.GraphUUID)
-		to := resolveStation(stations, e.Destination, t.GraphUUID)
-		if from == nil || to == nil || from.Track == nil || to.Track == nil {
-			continue
-		}
-		if d, ok := n.distance(*from.Track, *to.Track); ok {
+		from := platforms(stations, stops[prev].Destination, t.GraphUUID)
+		to := platforms(stations, e.Destination, t.GraphUUID)
+		if d, ok := n.shortestDistance(from, to); ok {
 			out[e.Index] = &d
 		}
 	}
 	return out
+}
+
+func (n *network) shortestDistance(from, to []model.Station) (float64, bool) {
+	best, found := 0.0, false
+	for _, a := range from {
+		for _, b := range to {
+			if a.Track == nil || b.Track == nil {
+				continue
+			}
+			if d, ok := n.distance(*a.Track, *b.Track); ok && (!found || d < best) {
+				best, found = d, true
+			}
+		}
+	}
+	return best, found
 }
 
 // minTurnCos bounds the angle between two consecutive edges a train may chain.

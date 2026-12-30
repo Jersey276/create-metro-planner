@@ -189,21 +189,26 @@ func (d *deriver) resolve(name, graph string) string {
 }
 
 func resolveStation(stations *stationIndex, name, graph string) *model.Station {
+	if p := platforms(stations, name, graph); len(p) == 1 {
+		return &p[0]
+	}
+	return nil
+}
+
+// platforms lists the platforms a train may be sent to for a destination: the
+// only one of that name, or else those on the train's graph.
+func platforms(stations *stationIndex, name, graph string) []model.Station {
 	candidates := stations.candidates(name)
 	if len(candidates) == 1 {
-		return &candidates[0]
+		return candidates
 	}
-	var found *model.Station
-	for i, s := range candidates {
-		if s.GraphUUID != graph {
-			continue
+	var out []model.Station
+	for _, s := range candidates {
+		if s.GraphUUID == graph {
+			out = append(out, s)
 		}
-		if found != nil {
-			return nil
-		}
-		found = &candidates[i]
 	}
-	return found
+	return out
 }
 
 type stationIndex struct {
