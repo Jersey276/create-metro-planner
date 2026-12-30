@@ -58,7 +58,7 @@ d'entrée, est ajoutée par l'écart E-13.
 | F4 | Compositions, noms et livrées | [#17](https://github.com/Jersey276/create-metro-planner/issues/17) | F3 | ⬜ |
 | F5 | Temps de parcours et incohérences | [#18](https://github.com/Jersey276/create-metro-planner/issues/18) | F1 | ⬜ |
 | F6 | Vues des lignes, trains et trafic potentiel | [#19](https://github.com/Jersey276/create-metro-planner/issues/19) | F1 à F5, F7, F8 | ⬜ |
-| F7 | Point d'entrée : import, export YAML, conflits | *brouillon* | lot 1 | 🟡 **en cours** — F7a (accueil, import, rapport) livrée : [PR #33](https://github.com/Jersey276/create-metro-planner/pull/33) fusionnée le 29/12 (D-72 à D-74) ; F7b (échange YAML) sur `feat/2-export-yaml` (D-75, D-76) ; F7c à suivre (D-66) |
+| F7 | Point d'entrée : import, export YAML, conflits | *brouillon* | lot 1 | 🟡 **en cours** — F7a (accueil, import, rapport) livrée : [PR #33](https://github.com/Jersey276/create-metro-planner/pull/33) fusionnée le 29/12 (D-72 à D-74) ; F7b (échange YAML) livrée : [PR #35](https://github.com/Jersey276/create-metro-planner/pull/35) fusionnée le 30/12 (D-75, D-76) ; F7c à suivre (D-66) |
 | F8 | Rattachement des quais aux groupes de gares (E-17) | *à créer* | F1 | ⬜ |
 
 #### Ce qui peut avancer en parallèle
@@ -238,9 +238,9 @@ plutôt que les relevés du lot 0, puis sur `Midway`.
 | R-56 | R-41 | Les 8 trains non rattachés de `Midway` | Listés au niveau info, non masqués | F6 | ⬜ |
 | R-57 | R-42 | Horaire par gare | Tous les passages d'une gare multi-lignes | F6 | ⬜ |
 | R-12 bis | — | Réimport après saisie, **rejoué à la main** | Saisie intacte, donnée orpheline convertie en conflit | F7 | ⬜ |
-| R-12 quater | — | Export YAML puis réimport inchangé, **à la main** | Aucun changement, opération tracée | F7 | ⬜ — tests : `TestExportThenReimportUnchanged`, `TestImportThroughTheInterface` |
-| R-12 quinquies | — | Réimport d'un YAML erroné, **à la main** | Rejet avec l'emplacement de l'erreur | F7 | ⬜ — test : `TestABrokenFileIsRefusedAndPlaced` |
-| R-28 | — | Aller-retour YAML sur `Midway` après casse volontaire | Ligne et colonne des erreurs ; fichier corrigé revenu à l'identique | F7 | ⬜ — tests : `TestCheckPlacesEachIssue`, `TestCheckPlacesAnUnknownField`, `TestABrokenFileIsRefusedAndPlaced` |
+| R-12 quater | — | Export YAML puis réimport inchangé, **à la main** | Aucun changement, opération tracée | F7 | ✅ 30/12 — recette manuelle (PR #35) ; tests : `TestExportThenReimportUnchanged`, `TestImportThroughTheInterface` |
+| R-12 quinquies | — | Réimport d'un YAML erroné, **à la main** | Rejet avec l'emplacement de l'erreur | F7 | ✅ 30/12 — recette manuelle (PR #35) ; test : `TestABrokenFileIsRefusedAndPlaced` |
+| R-28 | — | Aller-retour YAML sur `Midway` après casse volontaire | Ligne et colonne des erreurs ; fichier corrigé revenu à l'identique | F7 | ✅ 30/12 — recette manuelle (PR #35) ; tests : `TestCheckPlacesEachIssue`, `TestCheckPlacesAnUnknownField`, `TestABrokenFileIsRefusedAndPlaced` |
 | R-58 | — | Trancher un conflit `pending` depuis l'interface | Le choix est enregistré, le conflit n'est pas réinscrit à l'import suivant (D-46) | F7 | ⬜ |
 | R-62 | — | Premier import de `Elderland` puis de `Midway` depuis l'interface, dossier `saves` désigné par `-saves` | Les deux sauvegardes proposées ; mods déclarés relevés avant l'import ; un projet par map dans le dossier de projets ; rapport « premier import » ; accueil : 113 quais, 12 lignes (10 actives, 2 historiques), 38 trains dont 8 sans ligne pour `Midway` | F7 | ✅ 29/12 — recette manuelle (PR #33) ; tests : `TestImportThroughTheInterface`, `TestImportCreatesTheProjectAndReportsChanges` |
 | R-63 | — | Réimport de `Midway` sans changement | Rapport vide, aucune donnée saisie touchée | F7 | ✅ 29/12 — recette manuelle (PR #33) ; test : `TestImportThroughTheInterface` |
@@ -274,3 +274,4 @@ du lot 0, et les tests des paquets du lot 1.
 | P-13 | **Champ des commandes de conduite.** Le lot 1 lit `has_controls` sur `Carriages[].FrontConductor` / `BackConductor` (35 wagons à 1 sur `Midway`, D-21). L'issue #16 relève `Entity/Contraption/FrontControls` / `BackControls` sur **40 et 38 wagons**, et 78 blocs `create:controls` dans les palettes. Les deux champs ne disent donc pas la même chose : un conducteur présent n'est pas un poste de conduite. Le rôle « locomotive » ou « voiture pilote » se lit sur les commandes. | À mesurer au démarrage de F3. |
 | P-14 | **Fourgon à bagages et fret sans cas réel** : un coffre et un tonneau sur 207 wagons. Recette sur un cas construit ou après enrichissement de la map de test. Question n° 3 de l'issue #13. | Au démarrage de F3. |
 | P-15 | **Livraison en paquets et mise à jour de l'application.** Un paquet `.deb` ou `.rpm` déclarerait WebKit2GTK en dépendance, que le gestionnaire installerait avec l'outil, là où l'exécutable seul ne peut que la réclamer (E-18). Tristan envisage aussi une mise à jour de l'application depuis l'outil. Soulevé le 29/12/2026 lors du choix d'E-18. | Lot ultérieur, à placer au plan. |
+| P-16 | **Revoir la liste des mods** affichée à l'accueil et avant l'import. Soulevé par Tristan le 30/12/2026, après la recette de F7b. | Avant la livraison du lot. |
