@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"fmt"
 	"sort"
+
+	"github.com/Jersey276/create-metro-planner/internal/conflict"
 )
 
 // tracked entity types, those a player can annotate.
@@ -12,9 +14,9 @@ import (
 // rien au joueur, alors qu'une gare disparue invalide peut-être son plan. Ce
 // sont exactement les entités qu'une table saisi_* référence.
 const (
-	entityStation = "station"
-	entityLine    = "line"
-	entityTrain   = "train"
+	entityStation = conflict.Station
+	entityLine    = conflict.Line
+	entityTrain   = conflict.Train
 )
 
 // fields holds one entity's comparable columns, by column name.

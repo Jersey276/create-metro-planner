@@ -3,40 +3,15 @@ package sync
 import (
 	"database/sql"
 	"fmt"
+
+	"github.com/Jersey276/create-metro-planner/internal/conflict"
 )
 
-// conflict is an entered row whose entity left the save.
-type conflict struct {
+// orphan is an entered row whose entity left the save.
+type orphan struct {
 	entityType string
 	uuid       string
 	reason     string
-}
-
-// enteredRef is a saisi_* column holding the UUID of an extracted entity.
-type enteredRef struct{ table, column string }
-
-// entered names, per tracked type, the entered columns that reference it.
-//
-// Une disparition ne fait conflit que si le joueur avait saisi quelque chose
-// sur l'entité : sinon il n'y a rien à arbitrer, et le rapport de changements
-// suffit à la signaler. La résolution suit la même liste : une table oubliée
-// ici ne lèverait aucun conflit, et sa saisie ne serait ni rattachée ni supprimée.
-var entered = []struct {
-	kind   string
-	reason string
-	refs   []enteredRef
-}{
-	{kind: entityStation, reason: "station_removed", refs: []enteredRef{
-		{"saisi_station_type", "station_uuid"},
-		{"saisi_station_group_member", "station_uuid"},
-		{"saisi_network_station", "station_uuid"},
-	}},
-	{kind: entityLine, reason: "line_removed", refs: []enteredRef{
-		{"saisi_line", "line_uuid"},
-	}},
-	{kind: entityTrain, reason: "train_removed", refs: []enteredRef{
-		{"saisi_carriage_role", "train_uuid"},
-	}},
 }
 
 // findConflicts lists the entered rows left dangling by this import.
@@ -51,29 +26,29 @@ var entered = []struct {
 // import ait retiré. Sans ce filtre, une ligne créée à la main par le joueur —
 // qui par nature n'est dans aucune sauvegarde — se verrait signalée supprimée à
 // chaque import.
-func findConflicts(tx *sql.Tx, before, after snapshot) ([]conflict, error) {
+func findConflicts(tx *sql.Tx, before, after snapshot) ([]orphan, error) {
 	raised, err := alreadyRaised(tx)
 	if err != nil {
 		return nil, err
 	}
 
-	var out []conflict
-	for _, e := range entered {
+	var out []orphan
+	for _, e := range conflict.Entered() {
 		seen := map[string]bool{}
-		for _, r := range e.refs {
-			uuids, err := readUUIDs(tx, "SELECT "+r.column+" FROM "+r.table)
+		for _, r := range e.Refs {
+			uuids, err := readUUIDs(tx, "SELECT "+r.Column+" FROM "+r.Table)
 			if err != nil {
 				return nil, err
 			}
 			for _, uuid := range uuids {
-				if _, still := after[e.kind][uuid]; still || seen[uuid] {
+				if _, still := after[e.Type][uuid]; still || seen[uuid] {
 					continue
 				}
-				if _, had := before[e.kind][uuid]; !had {
+				if _, had := before[e.Type][uuid]; !had {
 					continue
 				}
 				seen[uuid] = true
-				c := conflict{entityType: e.kind, uuid: uuid, reason: e.reason}
+				c := orphan{entityType: e.Type, uuid: uuid, reason: e.Reason}
 				if raised[c.key()] {
 					continue
 				}
@@ -128,13 +103,13 @@ func alreadyRaised(tx *sql.Tx) (map[string]bool, error) {
 }
 
 // key identifies a conflict across imports.
-func (c conflict) key() string { return c.entityType + "\x00" + c.uuid + "\x00" + c.reason }
+func (c orphan) key() string { return c.entityType + "\x00" + c.uuid + "\x00" + c.reason }
 
 // writeConflicts stores the conflicts as pending.
 //
 // « pending » et non NULL : l'index partiel du schéma ne porte que sur cette
 // valeur, et c'est lui qui rend le relevé des conflits à arbitrer immédiat.
-func writeConflicts(tx *sql.Tx, importID int64, cs []conflict) error {
+func writeConflicts(tx *sql.Tx, importID int64, cs []orphan) error {
 	return insertEach(tx, "conflits",
 		`INSERT INTO sync_conflict (import_id, entity_type, entity_uuid, reason, resolution)
 		 VALUES (?, ?, ?, ?, 'pending')`,

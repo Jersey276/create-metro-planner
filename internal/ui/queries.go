@@ -6,20 +6,20 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/Jersey276/create-metro-planner/internal/conflict"
 	"github.com/Jersey276/create-metro-planner/internal/model"
 )
 
 // Summary is what the home screen shows of a project.
 type Summary struct {
-	Project    string     `json:"project"`
-	SavePath   string     `json:"savePath"`
-	LastImport string     `json:"lastImport"`
-	Tool       string     `json:"toolVersion"`
-	Counts     []Count    `json:"counts"`
-	Mods       []Mod      `json:"mods"`
-	Imports    []ImportAt `json:"imports"`
-	Pending    int        `json:"pendingConflicts"`
-	Conflicts  []Conflict `json:"conflicts"`
+	Project    string              `json:"project"`
+	SavePath   string              `json:"savePath"`
+	LastImport string              `json:"lastImport"`
+	Tool       string              `json:"toolVersion"`
+	Counts     []Count             `json:"counts"`
+	Mods       []Mod               `json:"mods"`
+	Imports    []ImportAt          `json:"imports"`
+	Conflicts  []conflict.Conflict `json:"conflicts"`
 }
 
 // Count is one line of the home screen's inventory.
@@ -126,10 +126,9 @@ func readSummary(db *sql.DB, project string) (*Summary, error) {
 	if s.Imports, err = readImports(db); err != nil {
 		return nil, err
 	}
-	if s.Conflicts, err = readPendingConflicts(db); err != nil {
+	if s.Conflicts, err = conflict.Pending(db); err != nil {
 		return nil, err
 	}
-	s.Pending = len(s.Conflicts)
 	return s, nil
 }
 
@@ -156,11 +155,11 @@ func readImports(db *sql.DB) ([]ImportAt, error) {
 
 // Report is what one import changed, grouped by entity.
 type Report struct {
-	ImportID  int64      `json:"importId"`
-	At        string     `json:"at"`
-	First     bool       `json:"first"`
-	Changes   []Changed  `json:"changes"`
-	Conflicts []Conflict `json:"conflicts"`
+	ImportID  int64               `json:"importId"`
+	At        string              `json:"at"`
+	First     bool                `json:"first"`
+	Changes   []Changed           `json:"changes"`
+	Conflicts []conflict.Conflict `json:"conflicts"`
 }
 
 // Changed is one entity the import added, removed or modified.
@@ -179,16 +178,6 @@ type Field struct {
 	New  string `json:"new"`
 }
 
-// Conflict is entered data whose entity left the save.
-type Conflict struct {
-	ID       int64  `json:"id"`
-	ImportID int64  `json:"importId"`
-	Type     string `json:"type"`
-	UUID     string `json:"uuid"`
-	Name     string `json:"name"`
-	Reason   string `json:"reason"`
-}
-
 // errNoImport is returned for a report asked of a project never imported.
 var errNoImport = errors.New("aucun import dans ce projet")
 
@@ -197,7 +186,7 @@ var errNoImport = errors.New("aucun import dans ce projet")
 // Le nom est relu en base, où le nom saisi d'une ligne survit à son retrait ;
 // sinon, celui d'une entité retirée vient du rapport.
 func readReport(db *sql.DB, id int64) (*Report, error) {
-	r := &Report{Changes: []Changed{}, Conflicts: []Conflict{}}
+	r := &Report{Changes: []Changed{}}
 	err := db.QueryRow(`
 		SELECT id, COALESCE(finished_at, started_at),
 		       NOT EXISTS (SELECT 1 FROM sync_import p WHERE p.id < i.id AND p.status = 'ok')
@@ -250,24 +239,6 @@ func readReport(db *sql.DB, id int64) (*Report, error) {
 		return nil, fmt.Errorf("lecture du rapport : %w", err)
 	}
 
-	r.Conflicts, err = readPendingConflicts(db)
+	r.Conflicts, err = conflict.Pending(db)
 	return r, err
-}
-
-// readPendingConflicts lists every conflict still awaiting a decision, whatever import raised it.
-func readPendingConflicts(db *sql.DB) ([]Conflict, error) {
-	return queryAll(db, "des conflits", `
-		SELECT k.id, k.import_id, k.entity_type, k.entity_uuid, k.reason,
-		       COALESCE(CASE k.entity_type WHEN 'line' THEN
-		                    (SELECT display_name FROM saisi_line WHERE line_uuid = k.entity_uuid) END,
-		                (SELECT c.old_value FROM sync_change c
-		                  WHERE c.entity_type = k.entity_type AND c.entity_uuid = k.entity_uuid
-		                    AND c.change_type = 'removed'
-		                  ORDER BY c.import_id DESC LIMIT 1), '')
-		  FROM sync_conflict k
-		 WHERE k.resolution = 'pending'
-		 ORDER BY k.id`,
-		func(rows *sql.Rows, k *Conflict) error {
-			return rows.Scan(&k.ID, &k.ImportID, &k.Type, &k.UUID, &k.Reason, &k.Name)
-		})
 }

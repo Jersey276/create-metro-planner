@@ -137,7 +137,7 @@ func TestImportCreatesTheProjectAndReportsChanges(t *testing.T) {
 	}
 	var sum Summary
 	call(t, s, "api/summary", nil, &sum)
-	if sum.Counts[0].Label != "Quais" || sum.Counts[0].Value != 1 || sum.Pending != 1 || len(sum.Mods) != 1 {
+	if sum.Counts[0].Label != "Quais" || sum.Counts[0].Value != 1 || len(sum.Conflicts) != 1 || len(sum.Mods) != 1 {
 		t.Errorf("accueil = %+v", sum)
 	}
 }

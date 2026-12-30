@@ -17,9 +17,8 @@ var web embed.FS
 
 // Options is what the interface needs.
 type Options struct {
-	Projects  store.Folder
-	Saves     Saves
-	Conflicts Conflicts
+	Projects store.Folder
+	Saves    Saves
 	// Version est inscrite au journal des échanges.
 	Version string
 }
@@ -36,7 +35,7 @@ func New(opts Options) (*Interface, error) {
 	if err != nil {
 		return nil, fmt.Errorf("ressources embarquées illisibles : %w", err)
 	}
-	a := &app{folder: opts.Projects, saves: opts.Saves, conflicts: opts.Conflicts, version: opts.Version}
+	a := &app{folder: opts.Projects, saves: opts.Saves, version: opts.Version}
 	mux := http.NewServeMux()
 	mux.Handle("/", http.FileServer(http.FS(assets)))
 	a.routes(mux)

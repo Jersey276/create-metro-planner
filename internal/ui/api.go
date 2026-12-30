@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/Jersey276/create-metro-planner/internal/conflict"
 	"github.com/Jersey276/create-metro-planner/internal/exchange"
 	"github.com/Jersey276/create-metro-planner/internal/model"
 	"github.com/Jersey276/create-metro-planner/internal/store"
@@ -183,14 +184,14 @@ func decodePath(w http.ResponseWriter, r *http.Request) (string, bool) {
 func fail(w http.ResponseWriter, err error) {
 	code := http.StatusInternalServerError
 	switch {
-	case errors.Is(err, errBusy), errors.Is(err, errStale), errors.Is(err, ErrSettled):
+	case errors.Is(err, errBusy), errors.Is(err, errStale), errors.Is(err, conflict.ErrSettled):
 		code = http.StatusConflict
-	case errors.Is(err, errNoProject), errors.Is(err, errNoImport), errors.Is(err, errNoExchange), errors.Is(err, ErrUnknownConflict),
+	case errors.Is(err, errNoProject), errors.Is(err, errNoImport), errors.Is(err, errNoExchange), errors.Is(err, conflict.ErrNoConflict),
 		errors.Is(err, fs.ErrNotExist):
 		code = http.StatusNotFound
 	case errors.Is(err, errEdited):
 		code = http.StatusPreconditionFailed
-	case errors.Is(err, store.ErrBadProjectName), errors.Is(err, ErrBadResolution):
+	case errors.Is(err, store.ErrBadProjectName), errors.Is(err, conflict.ErrBadResolution):
 		code = http.StatusBadRequest
 	case errors.Is(err, exchange.ErrRejected):
 		code = http.StatusUnprocessableEntity

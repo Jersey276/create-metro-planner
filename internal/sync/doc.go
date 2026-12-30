@@ -17,13 +17,12 @@
 // conflit. Tant qu'il n'est pas tranché, la donnée saisie est conservée : l'outil ne
 // décide pas à la place du joueur.
 //
-// # Ce qu'il permet de trancher
+// # Ce qu'il laisse à trancher
 //
-// Resolve enregistre la décision du joueur sur un conflit en attente : garder la
-// saisie, la supprimer, ou la rattacher à une autre entité du même type présente
-// dans la sauvegarde. Candidates propose ces cibles, les probables en tête, et
-// Preview annonce sans rien écrire ce qu'un rattachement reportera et ce qu'il
-// abandonnera : la cible garde toujours sa propre saisie.
+// La résolution des conflits vit dans le paquet conflict, qui ne lit que la base
+// du projet. La détection parcourt sa liste des tables saisies (conflict.Entered) :
+// ce qui lève un conflit est aussi ce qu'un rattachement reporte ou qu'une
+// suppression efface.
 //
 // Voir docs/architecture.md §2.4.
 package sync

@@ -32,7 +32,7 @@ async function api(path, body) {
     err.status = resp.status;
     throw err;
   }
-  return resp.json();
+  return resp.status === 204 ? null : resp.json();
 }
 
 // Les dates du schéma sont en RFC 3339, UTC : affichées dans l'heure locale.
@@ -61,11 +61,16 @@ const raisons = {
   train_removed: "a disparu de la map, mais porte des rôles de wagons que vous aviez forcés",
 };
 
-function accord(n, type, change) {
+// entite donne le nom d'un type d'entité au singulier, sa marque du féminin et son article.
+function entite(type) {
   const [un, plusieurs] = types[type] || [type, type];
-  const fem = type === "line";
-  const verbe = verbes[change] + (fem ? "e" : "") + (n > 1 ? "s" : "");
-  return `${n} ${n > 1 ? plusieurs : un} ${verbe}`;
+  const e = type === "line" ? "e" : "";
+  return { un, plusieurs, e, le: e ? "la" : "le" };
+}
+
+function accord(n, type, change) {
+  const { un, plusieurs, e } = entite(type);
+  return `${n} ${n > 1 ? plusieurs : un} ${verbes[change]}${e}${n > 1 ? "s" : ""}`;
 }
 
 // --- Bandeau -----------------------------------------------------------------
@@ -125,9 +130,6 @@ function summaryView(s, ex) {
         h("dt", {}, "Sauvegarde"), h("dd", {}, s.savePath || "—"),
         h("dt", {}, "Dernier import"), h("dd", {}, date(s.lastImport)),
         h("dt", {}, "Version de l'outil"), h("dd", {}, s.toolVersion || "—")),
-      s.pendingConflicts > 0 && h("p", { class: "alerte" },
-        `⚠ ${plural(s.pendingConflicts, "conflit")} à résoudre — `,
-        h("a", { href: "#", onclick: (e) => { e.preventDefault(); showReport(0); } }, "voir le rapport")),
       !imported && h("p", {}, "Ce projet n'a encore jamais été importé.")),
 
     s.conflicts.length > 0 && conflictsView(s.conflicts),
@@ -295,8 +297,8 @@ const roles = {
 const typesGare = { commercial: "commerciale", turnback: "retournement", waypoint: "point de passage", technical: "technique" };
 
 function conflictText(k) {
-  const [un] = types[k.type] || [k.type];
-  return [`Le ${un} « `, h("strong", {}, k.name || k.uuid), ` » ${raisons[k.reason] || k.reason}.`];
+  const { un, le } = entite(k.type);
+  return [`${le[0].toUpperCase()}${le.slice(1)} ${un} « `, h("strong", {}, k.name || k.uuid), ` » ${raisons[k.reason] || k.reason}.`];
 }
 
 function conflictsView(list) {
@@ -312,18 +314,21 @@ function conflictsView(list) {
       "Garder laisse la saisie en l'état ; rattacher la reporte sur une autre entité de la sauvegarde ; supprimer l'efface."));
 }
 
-async function resolve(k, resolution, target) {
+// resolve tranche le conflit k et dit s'il y est parvenu ; onError reçoit l'échec.
+async function resolve(k, resolution, target, onError = (err) => alert(err.message)) {
   try {
     await api(`/api/conflicts/${k.id}/resolve`, { resolution, target: target || "" });
     await refresh();
+    return true;
   } catch (err) {
-    alert(err.message);
+    onError(err);
+    return false;
   }
 }
 
 async function deleteEntered(k) {
-  const [un] = types[k.type] || [k.type];
-  if (await ask(`Effacer ce que vous aviez saisi sur le ${un} « ${k.name || k.uuid} » ? Rien ne pourra être récupéré.`, "Supprimer")) {
+  const { un, le } = entite(k.type);
+  if (await ask(`Effacer ce que vous aviez saisi sur ${le} ${un} « ${k.name || k.uuid} » ? Rien ne pourra être récupéré.`, "Supprimer")) {
     await resolve(k, "deleted");
   }
 }
@@ -350,8 +355,7 @@ async function openReassign(k) {
   const ticket = ++asked;
   const sel = $("cible");
   const out = $("rattacher-apercu");
-  const [un] = types[k.type] || [k.type];
-  const fem = k.type === "line" ? "e" : "";
+  const { un, e: fem } = entite(k.type);
   $("rattacher-confirmer").disabled = true;
   $("rattacher-sujet").replaceChildren(...conflictText(k));
   sel.replaceChildren();
@@ -372,8 +376,8 @@ async function openReassign(k) {
   }
   const hint = (c) => [c.sameName && "même nom", c.appeared && `apparu${fem} au même import`].filter(Boolean).join(", ");
   const opt = (c) => h("option", { value: c.uuid }, (c.name || c.uuid) + (hint(c) ? ` — ${hint(c)}` : ""));
-  const likely = cands.filter((c) => c.sameName || c.appeared);
-  const others = cands.filter((c) => !c.sameName && !c.appeared);
+  const likely = cands.filter((c) => c.likely);
+  const others = cands.filter((c) => !c.likely);
   sel.replaceChildren(
     h("option", { value: "" }, "— choisir —"),
     likely.length > 0 && h("optgroup", { label: "Probables" }, likely.map(opt)),
@@ -420,13 +424,9 @@ $("cible").addEventListener("change", preview);
 
 $("rattacher-confirmer").addEventListener("click", async () => {
   $("rattacher-confirmer").disabled = true;
-  try {
-    await api(`/api/conflicts/${reassigning.id}/resolve`, { resolution: "reassigned", target: $("cible").value });
-    $("rattacher").close();
-    await refresh();
-  } catch (err) {
-    $("rattacher-apercu").append(h("p", { class: "erreur" }, err.message));
-  }
+  const done = await resolve(reassigning, "reassigned", $("cible").value,
+    (err) => $("rattacher-apercu").append(h("p", { class: "erreur" }, err.message)));
+  if (done) $("rattacher").close();
 });
 
 // --- Import ------------------------------------------------------------------

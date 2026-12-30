@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Jersey276/create-metro-planner/internal/conflict"
 	"github.com/Jersey276/create-metro-planner/internal/store"
 	"github.com/Jersey276/create-metro-planner/internal/ui"
 )
@@ -40,7 +41,7 @@ func TestResolveAConflictThroughTheInterface(t *testing.T) {
 		t.Skip("extrait testdata/ absent : voir testdata/README.md")
 	}
 	projects := store.Folder{Dir: filepath.Join(t.TempDir(), "metro-planner")}
-	iface, err := ui.New(ui.Options{Projects: projects, Saves: saves{root: root}, Conflicts: conflicts{}})
+	iface, err := ui.New(ui.Options{Projects: projects, Saves: saves{root: root}})
 	if err != nil {
 		t.Fatalf("ui.New : %v", err)
 	}
@@ -76,26 +77,25 @@ func TestResolveAConflictThroughTheInterface(t *testing.T) {
 	if len(rep.Conflicts) != 1 || rep.Conflicts[0].UUID != "fantome" {
 		t.Fatalf("conflits = %+v, attendu le quai fantôme", rep.Conflicts)
 	}
-	conflict := fmt.Sprintf("%sapi/conflicts/%d/", base, rep.Conflicts[0].ID)
+	resolving := fmt.Sprintf("%sapi/conflicts/%d/", base, rep.Conflicts[0].ID)
 
-	var cands []ui.Candidate
-	if code := get(t, conflict+"candidates", &cands); code != http.StatusOK || len(cands) == 0 {
+	var cands []conflict.Candidate
+	if code := get(t, resolving+"candidates", &cands); code != http.StatusOK || len(cands) == 0 {
 		t.Fatalf("cibles : code %d, %d cibles", code, len(cands))
 	}
 	target := cands[0].UUID
-	var tr ui.Transfer
-	post(t, conflict+"preview", map[string]string{"target": target}, &tr)
+	var tr conflict.Transfer
+	post(t, resolving+"preview", map[string]string{"target": target}, &tr)
 	if len(tr.Moved) != 1 || tr.Moved[0].Value != "turnback" || len(tr.Dropped) != 0 {
 		t.Errorf("aperçu = %+v, attendu le type reporté", tr)
 	}
-	if code := post(t, conflict+"resolve", map[string]string{"resolution": "reassigned", "target": "inconnue"}, nil); code != http.StatusBadRequest {
+	if code := post(t, resolving+"resolve", map[string]string{"resolution": "reassigned", "target": "inconnue"}, nil); code != http.StatusBadRequest {
 		t.Errorf("cible inconnue : code %d, attendu 400", code)
 	}
-	var left []ui.Conflict
-	if code := post(t, conflict+"resolve", map[string]string{"resolution": "reassigned", "target": target}, &left); code != http.StatusOK || len(left) != 0 {
-		t.Fatalf("résolution : code %d, %d conflits restants", code, len(left))
+	if code := post(t, resolving+"resolve", map[string]string{"resolution": "reassigned", "target": target}, nil); code != http.StatusNoContent {
+		t.Fatalf("résolution : code %d, attendu 204", code)
 	}
-	if code := post(t, conflict+"resolve", map[string]string{"resolution": "kept"}, nil); code != http.StatusConflict {
+	if code := post(t, resolving+"resolve", map[string]string{"resolution": "kept"}, nil); code != http.StatusConflict {
 		t.Errorf("seconde résolution : code %d, attendu 409", code)
 	}
 
@@ -105,7 +105,7 @@ func TestResolveAConflictThroughTheInterface(t *testing.T) {
 	}
 	var sum ui.Summary
 	get(t, base+"api/summary", &sum)
-	if sum.Pending != 0 {
-		t.Errorf("accueil : %d conflits en attente", sum.Pending)
+	if len(sum.Conflicts) != 0 {
+		t.Errorf("accueil : %d conflits en attente", len(sum.Conflicts))
 	}
 }

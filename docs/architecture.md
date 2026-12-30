@@ -72,6 +72,7 @@ Règles, vérifiables automatiquement :
 - `model` n'importe aucun autre module du projet.
 - `nbt` n'importe que la bibliothèque standard.
 - `ui` n'importe jamais `nbt` ni `reader` : il ne lit pas la map, il lit le projet.
+- `conflict` n'importe ni `sync` ni `reader` : `ui` l'importe, il ne lit que le projet.
 - Aucun cycle. Le graphe est acyclique par construction.
 
 ### 2.1 `model`
@@ -153,9 +154,10 @@ requête, et une donnée orpheline devient un conflit.
 Ce module porte en outre :
 
 - la **synchronisation** — comparaison entre l'état importé et l'état enregistré,
-  rapport de changements, détection des conflits touchant une donnée saisie, et leur
-  résolution (garder, rattacher ailleurs, supprimer), que l'interface reçoit de la
-  commande comme l'import ;
+  rapport de changements, détection des conflits touchant une donnée saisie ;
+- la **résolution des conflits** (garder, rattacher ailleurs, supprimer), dans le
+  paquet `conflict` : il ne lit que la base du projet, et `sync` (détection) comme
+  `ui` (écrans) l'importent, en partageant sa liste des tables saisies ;
 - l'**export et le réimport YAML** des données saisies (décision D-04), toujours
   explicites, avec validation du fichier relu.
 

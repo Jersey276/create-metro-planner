@@ -1,15 +1,30 @@
-package sync_test
+package conflict_test
 
 import (
 	"errors"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Jersey276/create-metro-planner/internal/conflict"
 	"github.com/Jersey276/create-metro-planner/internal/store"
-	sync "github.com/Jersey276/create-metro-planner/internal/sync"
 )
+
+func newProject(t *testing.T) *store.DB {
+	t.Helper()
+	db, err := store.Create(filepath.Join(t.TempDir(), "projet.cmp"))
+	if err != nil {
+		t.Fatalf("store.Create : %v", err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("Close : %v", err)
+		}
+	})
+	return db
+}
 
 func run(t *testing.T, db *store.DB, queries ...string) {
 	t.Helper()
@@ -72,7 +87,7 @@ func TestKeepingLeavesTheEnteredDataAndRecordsTheDecision(t *testing.T) {
 	run(t, db, `INSERT INTO saisi_station_type (station_uuid, forced_type) VALUES ('gone', 'turnback')`)
 	id := pendingOn(t, db, "station", "gone")
 
-	if err := sync.Resolve(db, id, sync.Kept, "ignorée"); err != nil {
+	if err := conflict.Resolve(db, id, conflict.Kept, "ignorée"); err != nil {
 		t.Fatalf("Resolve : %v", err)
 	}
 	if got := texts(t, db, `SELECT forced_type FROM saisi_station_type WHERE station_uuid = 'gone'`); len(got) != 1 {
@@ -101,29 +116,29 @@ func TestDeletingClearsEveryEnteredTable(t *testing.T) {
 		"line":  {`INSERT INTO saisi_line (line_uuid, display_name) VALUES ('gone', 'Ligne A')`},
 		"train": {`INSERT INTO saisi_carriage_role (train_uuid, position, role) VALUES ('gone', 0, 'locomotive')`},
 	}
-	for kind, refs := range sync.EnteredRefs() {
-		t.Run(kind, func(t *testing.T) {
+	for _, e := range conflict.Entered() {
+		t.Run(e.Type, func(t *testing.T) {
 			db := newProject(t)
-			run(t, db, setups[kind]...)
-			count := func(r [2]string) int {
+			run(t, db, setups[e.Type]...)
+			count := func(r conflict.Ref) int {
 				var n int
-				if err := db.SQL().QueryRow(`SELECT count(*) FROM ` + r[0] + ` WHERE ` + r[1] + ` = 'gone'`).Scan(&n); err != nil {
+				if err := db.SQL().QueryRow(`SELECT count(*) FROM ` + r.Table + ` WHERE ` + r.Column + ` = 'gone'`).Scan(&n); err != nil {
 					t.Fatal(err)
 				}
 				return n
 			}
-			for _, r := range refs {
+			for _, r := range e.Refs {
 				if count(r) == 0 {
-					t.Fatalf("le test ne remplit pas %s : à compléter", r[0])
+					t.Fatalf("le test ne remplit pas %s : à compléter", r.Table)
 				}
 			}
-			id := pendingOn(t, db, kind, "gone")
-			if err := sync.Resolve(db, id, sync.Deleted, ""); err != nil {
+			id := pendingOn(t, db, e.Type, "gone")
+			if err := conflict.Resolve(db, id, conflict.Deleted, ""); err != nil {
 				t.Fatalf("Resolve : %v", err)
 			}
-			for _, r := range refs {
+			for _, r := range e.Refs {
 				if n := count(r); n != 0 {
-					t.Errorf("%s garde %d lignes après suppression", r[0], n)
+					t.Errorf("%s garde %d lignes après suppression", r.Table, n)
 				}
 			}
 			if res, _, _ := decision(t, db, id); res != "deleted" {
@@ -143,7 +158,7 @@ func TestReassigningAStationMovesItsEntriesToABareTarget(t *testing.T) {
 		`INSERT INTO saisi_network_station (network_id, station_uuid) VALUES (1, 'gone')`)
 	id := pendingOn(t, db, "station", "gone")
 
-	if err := sync.Resolve(db, id, sync.Reassigned, "cible"); err != nil {
+	if err := conflict.Resolve(db, id, conflict.Reassigned, "cible"); err != nil {
 		t.Fatalf("Resolve : %v", err)
 	}
 	checks := []struct {
@@ -179,18 +194,18 @@ func TestReassigningOntoAnAnnotatedStationKeepsTheTargetsOwnEntries(t *testing.T
 		`INSERT INTO saisi_network_station (network_id, station_uuid) VALUES (1, 'gone'), (2, 'gone'), (1, 'cible')`)
 	id := pendingOn(t, db, "station", "gone")
 
-	tr, err := sync.Preview(db, id, "cible")
+	tr, err := conflict.Preview(db, id, "cible")
 	if err != nil {
 		t.Fatalf("Preview : %v", err)
 	}
-	wantMoved := []sync.Item{
+	wantMoved := []conflict.Item{
 		{Field: "notes", Value: "quai court"},
 		{Field: "group", Value: "Centre"},
 		{Field: "platform_label", Group: "Centre", Value: "B"},
 		{Field: "platform_label", Group: "Kalington", Value: "A"},
 		{Field: "network", Value: "Fret"},
 	}
-	wantDropped := []sync.Item{{Field: "type", Value: "turnback", Kept: "commercial"}}
+	wantDropped := []conflict.Item{{Field: "type", Value: "turnback", Kept: "commercial"}}
 	if !reflect.DeepEqual(tr.Moved, wantMoved) {
 		t.Errorf("reporté = %+v\nattendu   %+v", tr.Moved, wantMoved)
 	}
@@ -198,7 +213,7 @@ func TestReassigningOntoAnAnnotatedStationKeepsTheTargetsOwnEntries(t *testing.T
 		t.Errorf("abandonné = %+v, attendu %+v", tr.Dropped, wantDropped)
 	}
 
-	if err := sync.Resolve(db, id, sync.Reassigned, "cible"); err != nil {
+	if err := conflict.Resolve(db, id, conflict.Reassigned, "cible"); err != nil {
 		t.Fatalf("Resolve : %v", err)
 	}
 	checks := []struct {
@@ -225,17 +240,17 @@ func TestReassigningALineFillsOnlyTheTargetsEmptyFields(t *testing.T) {
 		`INSERT INTO saisi_line (line_uuid, display_name) VALUES ('cible', 'Ligne B')`)
 	id := pendingOn(t, db, "line", "gone")
 
-	tr, err := sync.Preview(db, id, "cible")
+	tr, err := conflict.Preview(db, id, "cible")
 	if err != nil {
 		t.Fatalf("Preview : %v", err)
 	}
-	if want := []sync.Item{{Field: "name", Value: "Ligne A", Kept: "Ligne B"}}; !reflect.DeepEqual(tr.Dropped, want) {
+	if want := []conflict.Item{{Field: "name", Value: "Ligne A", Kept: "Ligne B"}}; !reflect.DeepEqual(tr.Dropped, want) {
 		t.Errorf("abandonné = %+v, attendu %+v", tr.Dropped, want)
 	}
 	if len(tr.Moved) != 3 {
 		t.Errorf("reporté = %+v, attendu la couleur, le réseau et les notes", tr.Moved)
 	}
-	if err := sync.Resolve(db, id, sync.Reassigned, "cible"); err != nil {
+	if err := conflict.Resolve(db, id, conflict.Reassigned, "cible"); err != nil {
 		t.Fatalf("Resolve : %v", err)
 	}
 	got := texts(t, db, `SELECT display_name || '|' || color || '|' || network_id || '|' || notes FROM saisi_line ORDER BY line_uuid`)
@@ -246,7 +261,7 @@ func TestReassigningALineFillsOnlyTheTargetsEmptyFields(t *testing.T) {
 	// Une cible sans saisie la reçoit entière.
 	run(t, db, `INSERT INTO saisi_line (line_uuid, display_name, color) VALUES ('gone2', 'Ligne C', '#00FF00')`)
 	id = pendingOn(t, db, "line", "gone2")
-	if err := sync.Resolve(db, id, sync.Reassigned, "nue"); err != nil {
+	if err := conflict.Resolve(db, id, conflict.Reassigned, "nue"); err != nil {
 		t.Fatalf("Resolve : %v", err)
 	}
 	got = texts(t, db, `SELECT display_name || '|' || color FROM saisi_line WHERE line_uuid = 'nue'`)
@@ -267,22 +282,22 @@ func TestReassignedRolesStopAtTheTargetTrainsLength(t *testing.T) {
 		   ('cible', 1, 'freight')`)
 	id := pendingOn(t, db, "train", "gone")
 
-	tr, err := sync.Preview(db, id, "cible")
+	tr, err := conflict.Preview(db, id, "cible")
 	if err != nil {
 		t.Fatalf("Preview : %v", err)
 	}
-	wantMoved := []sync.Item{
+	wantMoved := []conflict.Item{
 		{Field: "role", Position: 0, Value: "locomotive"},
 		{Field: "role", Position: 2, Value: "passenger"},
 	}
-	wantDropped := []sync.Item{
+	wantDropped := []conflict.Item{
 		{Field: "role", Position: 1, Value: "passenger", Kept: "freight"},
 		{Field: "role", Position: 3, Value: "driving_trailer"},
 	}
 	if !reflect.DeepEqual(tr.Moved, wantMoved) || !reflect.DeepEqual(tr.Dropped, wantDropped) {
 		t.Errorf("aperçu = %+v\nattendu reporté %+v, abandonné %+v", tr, wantMoved, wantDropped)
 	}
-	if err := sync.Resolve(db, id, sync.Reassigned, "cible"); err != nil {
+	if err := conflict.Resolve(db, id, conflict.Reassigned, "cible"); err != nil {
 		t.Fatalf("Resolve : %v", err)
 	}
 	got := texts(t, db, `SELECT train_uuid || ':' || position || ':' || role FROM saisi_carriage_role ORDER BY train_uuid, position`)
@@ -296,7 +311,7 @@ func TestPreviewWritesNothing(t *testing.T) {
 	run(t, db, stations, `INSERT INTO saisi_station_type (station_uuid, forced_type) VALUES ('gone', 'turnback')`)
 	id := pendingOn(t, db, "station", "gone")
 
-	if _, err := sync.Preview(db, id, "cible"); err != nil {
+	if _, err := conflict.Preview(db, id, "cible"); err != nil {
 		t.Fatalf("Preview : %v", err)
 	}
 	got := texts(t, db, `SELECT station_uuid FROM saisi_station_type`)
@@ -319,14 +334,14 @@ func TestAResolutionIsRefusedWithoutTouchingAnything(t *testing.T) {
 		name, resolution, target string
 		want                     error
 	}{
-		{"cible absente de la sauvegarde", sync.Reassigned, "inconnue", sync.ErrBadResolution},
-		{"cible d'un autre type", sync.Reassigned, "rame", sync.ErrBadResolution},
-		{"sans cible", sync.Reassigned, "", sync.ErrBadResolution},
-		{"sur elle-même", sync.Reassigned, "gone", sync.ErrBadResolution},
-		{"décision inconnue", "pending", "", sync.ErrBadResolution},
+		{"cible absente de la sauvegarde", conflict.Reassigned, "inconnue", conflict.ErrBadResolution},
+		{"cible d'un autre type", conflict.Reassigned, "rame", conflict.ErrBadResolution},
+		{"sans cible", conflict.Reassigned, "", conflict.ErrBadResolution},
+		{"sur elle-même", conflict.Reassigned, "gone", conflict.ErrBadResolution},
+		{"décision inconnue", "pending", "", conflict.ErrBadResolution},
 	}
 	for _, c := range cases {
-		if err := sync.Resolve(db, id, c.resolution, c.target); !errors.Is(err, c.want) {
+		if err := conflict.Resolve(db, id, c.resolution, c.target); !errors.Is(err, c.want) {
 			t.Errorf("%s : %v, attendu %v", c.name, err, c.want)
 		}
 	}
@@ -337,16 +352,16 @@ func TestAResolutionIsRefusedWithoutTouchingAnything(t *testing.T) {
 		t.Errorf("saisie = %v après des refus", got)
 	}
 
-	if err := sync.Resolve(db, id+1, sync.Kept, ""); !errors.Is(err, sync.ErrNoConflict) {
+	if err := conflict.Resolve(db, id+1, conflict.Kept, ""); !errors.Is(err, conflict.ErrNoConflict) {
 		t.Errorf("conflit inconnu : %v, attendu ErrNoConflict", err)
 	}
-	if err := sync.Resolve(db, id, sync.Kept, ""); err != nil {
+	if err := conflict.Resolve(db, id, conflict.Kept, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := sync.Resolve(db, id, sync.Deleted, ""); !errors.Is(err, sync.ErrSettled) {
+	if err := conflict.Resolve(db, id, conflict.Deleted, ""); !errors.Is(err, conflict.ErrSettled) {
 		t.Errorf("conflit déjà tranché : %v, attendu ErrSettled", err)
 	}
-	if _, err := sync.Preview(db, id, "cible"); !errors.Is(err, sync.ErrSettled) {
+	if _, err := conflict.Preview(db, id, "cible"); !errors.Is(err, conflict.ErrSettled) {
 		t.Errorf("aperçu d'un conflit tranché : %v, attendu ErrSettled", err)
 	}
 }
@@ -363,13 +378,13 @@ func TestCandidatesPutLikelyTargetsFirst(t *testing.T) {
 		   (1, 'station', 'gone', 'removed', 'Hermès', NULL),
 		   (1, 'station', 'neuve', 'added', NULL, 'Bêta')`)
 
-	got, err := sync.Candidates(db, id)
+	got, err := conflict.Candidates(db, id)
 	if err != nil {
 		t.Fatalf("Candidates : %v", err)
 	}
-	want := []sync.Candidate{
-		{UUID: "homonyme", Name: "hermès", SameName: true},
-		{UUID: "neuve", Name: "Bêta", Appeared: true},
+	want := []conflict.Candidate{
+		{UUID: "homonyme", Name: "hermès", SameName: true, Likely: true},
+		{UUID: "neuve", Name: "Bêta", Appeared: true, Likely: true},
 		{UUID: "a", Name: "Alpha"},
 		{UUID: "z", Name: "Zeta"},
 	}
@@ -378,53 +393,33 @@ func TestCandidatesPutLikelyTargetsFirst(t *testing.T) {
 	}
 }
 
-// R-12 bis puis R-58 : une saisie gardée survit aux imports sans être signalée
-// de nouveau. Si l'entité revient puis redisparaît, une nouvelle décision est
-// demandée, la précédente restant au journal.
-func TestADecidedConflictIsRaisedAgainOnANewDisappearance(t *testing.T) {
+// Une ligne disparue garde le nom que le joueur lui avait donné ; une autre
+// entité, celui du dernier rapport qui l'a retirée. Un conflit tranché n'est
+// plus listé.
+func TestPendingNamesTheVanishedEntities(t *testing.T) {
 	db := newProject(t)
-	dir := saveDir(t, "elderland")
-	if _, err := sync.Import(db, dir, "test"); err != nil {
-		t.Fatalf("import initial : %v", err)
-	}
-	disappear := func() {
-		t.Helper()
-		run(t, db, `INSERT OR IGNORE INTO extrait_station (uuid, name) VALUES ('fantome', 'Gare fantôme')`,
-			`INSERT OR IGNORE INTO saisi_station_type (station_uuid, forced_type) VALUES ('fantome', 'turnback')`)
-		if _, err := sync.Import(db, dir, "test"); err != nil {
-			t.Fatalf("import : %v", err)
-		}
-	}
-	count := func() (total, pending int) {
-		t.Helper()
-		if err := db.SQL().QueryRow(
-			`SELECT count(*), coalesce(sum(resolution = 'pending'), 0) FROM sync_conflict WHERE entity_uuid = 'fantome'`,
-		).Scan(&total, &pending); err != nil {
-			t.Fatal(err)
-		}
-		return total, pending
-	}
-
-	disappear()
-	var first int64
-	if err := db.SQL().QueryRow(`SELECT id FROM sync_conflict WHERE entity_uuid = 'fantome'`).Scan(&first); err != nil {
+	run(t, db, `INSERT INTO saisi_line (line_uuid, display_name) VALUES ('ligne', 'Ligne Bleue')`)
+	line := pendingOn(t, db, conflict.Line, "ligne")
+	station := pendingOn(t, db, conflict.Station, "quai")
+	settled := pendingOn(t, db, conflict.Train, "rame")
+	run(t, db,
+		`INSERT INTO sync_change (import_id, entity_type, entity_uuid, change_type, old_value) VALUES
+		   (1, 'line', 'ligne', 'removed', 'L1'),
+		   (1, 'station', 'quai', 'removed', 'Ancien nom'),
+		   (2, 'station', 'quai', 'removed', 'Vieux Terminus')`)
+	if err := conflict.Resolve(db, settled, conflict.Kept, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := sync.Resolve(db, first, sync.Kept, ""); err != nil {
-		t.Fatalf("Resolve : %v", err)
-	}
-	if _, err := sync.Import(db, dir, "test"); err != nil {
-		t.Fatalf("import après arbitrage : %v", err)
-	}
-	if total, pending := count(); total != 1 || pending != 0 {
-		t.Fatalf("après arbitrage : %d conflits dont %d en attente, attendu 1 et 0", total, pending)
-	}
 
-	disappear()
-	if total, pending := count(); total != 2 || pending != 1 {
-		t.Errorf("après une nouvelle disparition : %d conflits dont %d en attente, attendu 2 et 1", total, pending)
+	got, err := conflict.Pending(db.SQL())
+	if err != nil {
+		t.Fatalf("Pending : %v", err)
 	}
-	if res, _, _ := decision(t, db, first); res != "kept" {
-		t.Errorf("la première décision est devenue %q", res)
+	want := []conflict.Conflict{
+		{ID: line, ImportID: 1, Type: "line", UUID: "ligne", Name: "Ligne Bleue", Reason: "line_removed"},
+		{ID: station, ImportID: 2, Type: "station", UUID: "quai", Name: "Vieux Terminus", Reason: "station_removed"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("conflits = %+v\nattendu   %+v", got, want)
 	}
 }
