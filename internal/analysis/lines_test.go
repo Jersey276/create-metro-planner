@@ -262,6 +262,33 @@ func TestStationsResolveByNameThenGraph(t *testing.T) {
 	}
 }
 
+// Une destination à joker se résout comme un nom : un seul quai qui y répond
+// sur le graphe du train la fixe, deux la laissent ouverte.
+func TestWildcardDestinationsResolveLikeNames(t *testing.T) {
+	w := &model.World{
+		Stations: []model.Station{
+			{UUID: "s-nord", Name: "Nord Quai A", GraphUUID: "g1"},
+			{UUID: "s-nord-g2", Name: "Nord Quai B", GraphUUID: "g2"},
+			{UUID: "s-sud-a", Name: "Sud Quai A", GraphUUID: "g1"},
+			{UUID: "s-sud-b", Name: "Sud Quai B", GraphUUID: "g1"},
+			{UUID: "s-star", Name: "Port*", GraphUUID: "g1"},
+		},
+		Trains: []model.Train{{UUID: "t1", GraphUUID: "g1", Schedule: cyclic(
+			travel(0, "L", false), stop(1, "Nord*"), stop(2, "Sud*"),
+			stop(3, "*Quai A"), stop(4, "nord*"), stop(5, "Port*"),
+		)}},
+	}
+	DeriveLines(w)
+
+	var got []string
+	for _, s := range lineByUUID(t, w, "L").Stops {
+		got = append(got, s.StationUUID)
+	}
+	if want := []string{"s-nord", "", "", "", "s-star"}; !slices.Equal(got, want) {
+		t.Errorf("gares résolues = %v, attendu %v", got, want)
+	}
+}
+
 // La desserte d'une ligne est prise sur le train de plus petit UUID, pour ne
 // pas dépendre de l'ordre du fichier.
 func TestTheDesserteDoesNotDependOnFileOrder(t *testing.T) {

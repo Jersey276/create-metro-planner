@@ -909,3 +909,44 @@ pour les deux lignes de tram.
 « F - Horacio Mall » 5, « F - C.C. Hospital » 4, « Green Line - Eng » 4,
 « Green Line - Park C » 2 ; 80 arrêts au total. Les deux F comptent chacune leur
 gare de départ, revendiquée par `IncludePreviousStation`.
+
+### 11.13 Temps de parcours et longueurs de trajet (lot 2, F5)
+
+Relevé le 30/12/2026 sur l'extrait figé, au démarrage de F5.
+
+**Position d'une gare sur la voie.** `Points["create:station"][]` porte `Edge`, les
+deux extrémités du tronçon en demi-blocs, et `Position`, la distance depuis la
+première, en blocs (`TrackEdgePoint.getLocationOn` dans Create). Le bloc de gare
+(`BlockEntityPos`) peut en être éloigné : 5,5 blocs pour « C.C. Hospital - F2 » et
+« Union Station F2 ». Les 9 gares d'`Elderland` et les 113 de `Midway` sont toutes
+sur un tronçon extrait.
+
+**Aucune géométrie de courbe dans la sauvegarde.** Les connexions des nœuds ne
+portent que `EdgeData` et `To` (1 062 sur `Elderland`, 12 346 sur `Midway`) : les
+courbes se reconstruisent en jeu depuis les blocs. Une longueur de tronçon est donc
+une corde, qui minore la courbe.
+
+**Jointure desserte / mesures.**
+
+| Mesure | Elderland | Midway |
+| --- | --- | --- |
+| Arrêts de desserte | 3 | 80 |
+| … dont longueur de trajet établie | 3 (295,9, 949,0 et 1 236,2 blocs) | 80, dont 16 vers ou depuis des quais homonymes (D-59), pris au plus proche |
+| Passages de trains sur la desserte de leurs lignes | 3 | 378 |
+| … rattachés à une mesure par `schedule_index` | 3 | 378, gare notée par Navigator toujours égale à la destination |
+| … dont trajet mesuré | 1 | 361 (17 à −1) |
+| … non estimables sans vitesse saisie | 2 | 17 |
+
+Avec une moyenne des quais candidats au lieu du plus proche, les deux passages vers
+les deux quais « Beaumarche B4 », éloignés l'un de l'autre, sortaient à 90 blocs/s.
+
+**Contrôle de vraisemblance.** Longueur ÷ durée mesurée, passage par passage, sur les
+361 passages mesurés de `Midway` : de 9,0 blocs/s sur les trajets courts de tram à
+32,8 blocs/s, moyenne 23,4. 29 passages dépassent 28,8 blocs/s, au-dessus de la
+vitesse de pointe par défaut de Create : réglage de vitesse relevé sur la map, ou
+parcours reconstruit trop long, à vérifier en jeu. Sur `Elderland`, le seul trajet
+mesuré donne 22,7 blocs/s.
+
+**Incohérences.** Seuls les trains sans horaire ressortent : 2 sur `Elderland`, 8 sur
+`Midway`. Aucune destination sans gare, aucun horaire non cyclique, aucune ligne
+active sans train ni sans mesure.

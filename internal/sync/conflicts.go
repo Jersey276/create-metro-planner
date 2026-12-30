@@ -33,6 +33,7 @@ var entered = []struct {
 	}},
 	{kind: entityTrain, reason: "train_removed", queries: []string{
 		`SELECT train_uuid FROM saisi_carriage_role`,
+		`SELECT train_uuid FROM saisi_train_speed`,
 	}},
 }
 

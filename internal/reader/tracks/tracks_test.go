@@ -787,3 +787,26 @@ func TestFailedParseLeavesTheWorldUntouched(t *testing.T) {
 		t.Errorf("dimensions = %d après échec, attendu 0", len(w.Dimensions))
 	}
 }
+
+// Chaque gare est située sur un tronçon que le graphe connaît : c'est d'elle que
+// part le calcul des longueurs de trajet, et non du bloc de gare, qui peut être
+// posé à plusieurs blocs de la voie.
+func TestEveryStationSitsOnAKnownEdge(t *testing.T) {
+	for _, name := range []string{"elderland", "midway"} {
+		n := network(t, name)
+		edges := map[[2]model.Position]bool{}
+		for _, e := range n.Edges {
+			edges[[2]model.Position{e.From, e.To}] = true
+			edges[[2]model.Position{e.To, e.From}] = true
+		}
+		for _, s := range n.Stations {
+			if s.Track == nil {
+				t.Errorf("%s : gare %q sans tronçon", name, s.Name)
+				continue
+			}
+			if !edges[[2]model.Position{s.Track.From, s.Track.To}] || s.Track.Offset < 0 {
+				t.Errorf("%s : gare %q sur un tronçon inconnu %+v", name, s.Name, *s.Track)
+			}
+		}
+	}
+}

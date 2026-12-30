@@ -357,18 +357,7 @@ func TestLineStopsAreWritten(t *testing.T) {
 			},
 		}},
 	}
-
-	tx, err := db.SQL().Begin()
-	if err != nil {
-		t.Fatalf("Begin : %v", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err := sync.RebuildExtracted(tx, w); err != nil {
-		t.Fatalf("RebuildExtracted : %v", err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatalf("Commit : %v", err)
-	}
+	rebuild(t, db, w)
 
 	var seq, index, waypoint int
 	var station sql.NullString

@@ -133,6 +133,7 @@ func parseStations(g nbt.Compound, graphUUID string) []model.Station {
 			GraphUUID:  graphUUID,
 			BlockPos:   stationPos(p),
 			Assembling: nbt.GetBoolOr(p, false, "Assembling"),
+			Track:      trackLocation(p),
 		})
 	}
 	return out
@@ -199,13 +200,10 @@ func parseEdges(g nbt.Compound, graphUUID string) []model.TrackEdge {
 				continue
 			}
 			seen[key] = true
-			// La longueur se calcule sur les demi-blocs bruts et les positions
-			// sont stockées en blocs : diviser avant le calcul perdrait un
-			// demi-bloc par extrémité.
 			out = append(out, model.TrackEdge{
 				GraphUUID:   graphUUID,
-				From:        toBlocks(from),
-				To:          toBlocks(to),
+				From:        from,
+				To:          to,
 				Material:    nbt.GetStringOr(conn, "", "EdgeData", "Material"),
 				Length:      distance(from, to),
 				SignalGroup: signalGroup(conn),

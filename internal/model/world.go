@@ -24,6 +24,8 @@ type World struct {
 	// longueur des voies.
 	Measured []MeasuredTime
 	Services []TrainService
+	// Calculées par analysis, jamais lues dans la sauvegarde.
+	Inconsistencies []Inconsistency
 	// Extracteurs qui n'ont pas tourné, faute de leurs fichiers ou de leur mod.
 	//
 	// Une tranche vide ne dit pas d'elle-même s'il n'y a rien à lire ou si

@@ -2,6 +2,7 @@ package exchange
 
 import (
 	"fmt"
+	"math"
 	"strings"
 )
 
@@ -181,6 +182,10 @@ func validateTrains(f *File) []Issue {
 		at := fmt.Sprintf("rames[%d]", i)
 		out = append(out, required(tr.UUID, at+".uuid", "l'UUID de rame")...)
 		out = append(out, seen.seen(tr.UUID, at+".uuid", "la rame")...)
+		if s := tr.MaxSpeed; s != nil && !(*s > 0 && !math.IsInf(*s, 1)) {
+			out = append(out, Issue{Severity: "error", Location: at + ".vitesse_max",
+				Message: fmt.Sprintf("vitesse %v, attendu un nombre de blocs par seconde strictement positif", *s)})
+		}
 
 		positions := unique[int]{}
 		for j, c := range tr.Carriages {

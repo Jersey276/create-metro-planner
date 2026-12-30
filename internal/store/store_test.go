@@ -32,9 +32,9 @@ func TestCreateAppliesSchema(t *testing.T) {
 		query string
 		want  int
 	}{
-		"tables": {"SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'", 35},
-		"index":  {"SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND sql IS NOT NULL", 13},
-		"vues":   {"SELECT COUNT(*) FROM sqlite_master WHERE type='view'", 2},
+		"tables": {"SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'", 37},
+		"index":  {"SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND sql IS NOT NULL", 14},
+		"vues":   {"SELECT COUNT(*) FROM sqlite_master WHERE type='view'", 3},
 	}
 	for label, c := range counts {
 		var got int
@@ -271,8 +271,8 @@ func TestOpenKeepsSchema(t *testing.T) {
 	).Scan(&n); err != nil {
 		t.Fatalf("décompte après réouverture : %v", err)
 	}
-	if n != 35 {
-		t.Errorf("%d tables après réouverture, attendu 35", n)
+	if n != 37 {
+		t.Errorf("%d tables après réouverture, attendu 37", n)
 	}
 }
 

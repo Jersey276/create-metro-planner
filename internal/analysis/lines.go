@@ -3,6 +3,7 @@ package analysis
 import (
 	"crypto/sha1"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -37,20 +38,38 @@ func DeriveLines(w *model.World) {
 	// Les trains d'une ligne partagent le même horaire : la
 	// desserte est prise sur le premier dans l'ordre des UUID, pour qu'elle ne
 	// dépende pas de l'ordre du fichier.
-	order := make([]int, len(w.Trains))
-	for i := range order {
-		order[i] = i
-	}
-	slices.SortFunc(order, func(a, b int) int {
-		return strings.Compare(w.Trains[a].UUID, w.Trains[b].UUID)
-	})
-	for _, i := range order {
+	for _, i := range byUUID(w.Trains) {
 		d.attach(&w.Trains[i])
 	}
 }
 
+// byUUID returns the trains' indexes in UUID order.
+func byUUID(trains []model.Train) []int {
+	order := make([]int, len(trains))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortFunc(order, func(a, b int) int {
+		return strings.Compare(trains[a].UUID, trains[b].UUID)
+	})
+	return order
+}
+
+// referenceTrains maps each line to the train its desserte was read on.
+func referenceTrains(trains []model.Train) map[string]*model.Train {
+	out := map[string]*model.Train{}
+	for _, i := range byUUID(trains) {
+		for _, l := range trains[i].LineUUIDs {
+			if _, ok := out[l]; !ok {
+				out[l] = &trains[i]
+			}
+		}
+	}
+	return out
+}
+
 type deriver struct {
-	stations   map[string][]model.Station
+	stations   *stationIndex
 	categories map[string]string
 	lines      map[string]int // UUID → index dans w.Lines
 	built      map[string]bool
@@ -163,29 +182,76 @@ func (d *deriver) categoryOf(uuid string, secs []section) string {
 // qu'il peut atteindre. Le graphe du train départage ; s'il ne suffit pas, la
 // gare reste non résolue plutôt que choisie au hasard.
 func (d *deriver) resolve(name, graph string) string {
-	candidates := d.stations[name]
-	if len(candidates) == 1 {
-		return candidates[0].UUID
+	if s := resolveStation(d.stations, name, graph); s != nil {
+		return s.UUID
 	}
-	found := ""
-	for _, s := range candidates {
-		if s.GraphUUID != graph {
-			continue
-		}
-		if found != "" {
-			return ""
-		}
-		found = s.UUID
-	}
-	return found
+	return ""
 }
 
-func indexStations(stations []model.Station) map[string][]model.Station {
-	out := make(map[string][]model.Station, len(stations))
-	for _, s := range stations {
-		out[s.Name] = append(out[s.Name], s)
+func resolveStation(stations *stationIndex, name, graph string) *model.Station {
+	if p := platforms(stations, name, graph); len(p) == 1 {
+		return &p[0]
+	}
+	return nil
+}
+
+// platforms lists the platforms a train may be sent to for a destination: the
+// only one of that name, or else those on the train's graph.
+func platforms(stations *stationIndex, name, graph string) []model.Station {
+	candidates := stations.candidates(name)
+	if len(candidates) == 1 {
+		return candidates
+	}
+	var out []model.Station
+	for _, s := range candidates {
+		if s.GraphUUID == graph {
+			out = append(out, s)
+		}
 	}
 	return out
+}
+
+type stationIndex struct {
+	byName  map[string][]model.Station
+	all     []model.Station
+	matches map[string][]model.Station
+}
+
+func indexStations(stations []model.Station) *stationIndex {
+	idx := &stationIndex{
+		byName:  make(map[string][]model.Station, len(stations)),
+		all:     stations,
+		matches: map[string][]model.Station{},
+	}
+	for _, s := range stations {
+		idx.byName[s.Name] = append(idx.byName[s.Name], s)
+	}
+	return idx
+}
+
+// candidates lists the platforms a destination reaches, read as Create does:
+// « * » stands for any run of characters, the rest must match exactly, case
+// included.
+func (idx *stationIndex) candidates(destination string) []model.Station {
+	if !strings.Contains(destination, "*") {
+		return idx.byName[destination]
+	}
+	if m, ok := idx.matches[destination]; ok {
+		return m
+	}
+	parts := strings.Split(destination, "*")
+	for i, p := range parts {
+		parts[i] = regexp.QuoteMeta(p)
+	}
+	re := regexp.MustCompile("^" + strings.Join(parts, ".*") + "$")
+	var m []model.Station
+	for _, s := range idx.all {
+		if re.MatchString(s.Name) {
+			m = append(m, s)
+		}
+	}
+	idx.matches[destination] = m
+	return m
 }
 
 // splitSections cuts a schedule into sections, one per travel_section.
