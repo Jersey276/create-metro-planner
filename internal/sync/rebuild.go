@@ -320,15 +320,15 @@ func fillCarriages(tx *sql.Tx, w *model.World) error {
 	}
 	return insertEach(tx, "wagons",
 		`INSERT INTO extrait_carriage
-		 (train_uuid, position, role, has_controls, seats, storage_slots,
+		 (train_uuid, position, role, has_controls, seats, passenger_seats, storage_slots,
 		  has_electric_motor, wheelbase)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		len(rows), func(i int) []any {
 			r := rows[i]
 			c := r.carriage
 			return []any{
 				r.train, c.Position, nullString(string(c.Role)), c.HasControls,
-				c.Seats, c.StorageSlots, c.HasElectricMotor, nullFloat(c.Wheelbase),
+				c.Seats, c.PassengerSeats, c.StorageSlots, c.HasElectricMotor, nullFloat(c.Wheelbase),
 			}
 		})
 }

@@ -288,11 +288,15 @@ CREATE TABLE extrait_carriage (
     role              TEXT CHECK (role IN ('locomotive', 'driving_trailer',
                                            'passenger', 'baggage', 'freight',
                                            'technical')),
+    -- Commandes de conduite (FrontControls / BackControls de la contraption).
     has_controls      INTEGER CHECK (has_controls IN (0, 1)),
-    -- seats : relevé depuis la liste Contraption/Seats, pré-constituée par Create
-    -- (3 217 places sur Midway) — c'est une longueur de liste, pas un parcours.
-    -- storage_slots : demande, lui, de parcourir Contraption/Blocks. Lot 2 (F1 §7).
+    -- seats : blocs-sièges posés (Create et Create: Interiors), siège du
+    -- conducteur compris ; la liste Contraption/Seats n'est pas fiable.
+    -- passenger_seats : seats moins le siège du conducteur, calculé à l'import.
+    -- storage_slots : emplacements des conteneurs embarqués.
+    -- La capacité comptée selon le rôle est dans vue_carriage.
     seats             INTEGER,
+    passenger_seats   INTEGER,
     storage_slots     INTEGER,
     has_electric_motor INTEGER CHECK (has_electric_motor IN (0, 1)),
     -- Empattement : la distance entre les deux bogies du wagon
@@ -533,19 +537,50 @@ SELECT
 FROM extrait_line l
 LEFT JOIN saisi_line s ON s.line_uuid = l.uuid;
 
--- Rôle effectif d'un wagon : la correction manuelle prime sur la déduction.
+-- Rôle effectif d'un wagon : la correction manuelle prime sur la déduction. La
+-- capacité comptée suit le rôle effectif, pour qu'une correction la change sans
+-- réimport. Les places voyageurs, siège du conducteur déjà retiré, viennent de
+-- l'import : la règle n'est écrite qu'en Go.
 CREATE VIEW vue_carriage AS
 SELECT
-    c.train_uuid,
-    c.position,
-    COALESCE(r.role, c.role) AS role,
-    r.role IS NOT NULL       AS role_is_manual,
-    c.seats,
-    c.storage_slots,
-    c.length
-FROM extrait_carriage c
-LEFT JOIN saisi_carriage_role r
-       ON r.train_uuid = c.train_uuid AND r.position = c.position;
+    train_uuid,
+    position,
+    role,
+    role_is_manual,
+    seats,
+    storage_slots,
+    wheelbase,
+    CASE WHEN role IN ('passenger', 'driving_trailer') THEN passenger_seats ELSE 0 END AS passenger_capacity,
+    CASE WHEN role IN ('passenger', 'baggage') THEN storage_slots ELSE 0 END AS baggage_capacity,
+    CASE WHEN role = 'freight' THEN storage_slots ELSE 0 END AS freight_capacity
+FROM (
+    SELECT
+        c.train_uuid,
+        c.position,
+        COALESCE(r.role, c.role)       AS role,
+        r.role IS NOT NULL             AS role_is_manual,
+        COALESCE(c.seats, 0)           AS seats,
+        COALESCE(c.passenger_seats, 0) AS passenger_seats,
+        COALESCE(c.storage_slots, 0)   AS storage_slots,
+        c.wheelbase
+    FROM extrait_carriage c
+    LEFT JOIN saisi_carriage_role r
+           ON r.train_uuid = c.train_uuid AND r.position = c.position
+);
+
+-- Capacité d'un train, somme de celle de ses wagons. Un train n'est mixte que
+-- s'il combine voyageurs et fret : un fourgon à bagages ne le rend pas mixte.
+CREATE VIEW vue_train_capacity AS
+SELECT
+    t.uuid                                 AS train_uuid,
+    COALESCE(SUM(v.passenger_capacity), 0) AS passenger_capacity,
+    COALESCE(SUM(v.baggage_capacity), 0)   AS baggage_capacity,
+    COALESCE(SUM(v.freight_capacity), 0)   AS freight_capacity,
+    COALESCE(MAX(v.role IN ('passenger', 'driving_trailer'))
+             AND MAX(v.role = 'freight'), 0) AS is_mixed
+FROM extrait_train t
+LEFT JOIN vue_carriage v ON v.train_uuid = t.uuid
+GROUP BY t.uuid;
 
 -- ---------------------------------------------------------------------------
 -- Export et réimport des données saisies (décision D-04)

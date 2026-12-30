@@ -19,7 +19,7 @@ func newFile(t *testing.T) string {
 // schema.sql, avec un schéma conforme.
 //
 // Les attendus sont relevés sur le schéma lui-même (35 tables, 13 index,
-// 2 vues) : si une table est ajoutée sans que ce test bouge, c'est le signe
+// 3 vues) : si une table est ajoutée sans que ce test bouge, c'est le signe
 // qu'elle n'est pas passée par la revue du modèle.
 func TestCreateAppliesSchema(t *testing.T) {
 	db, err := Create(newFile(t))
@@ -34,7 +34,7 @@ func TestCreateAppliesSchema(t *testing.T) {
 	}{
 		"tables": {"SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'", 35},
 		"index":  {"SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND sql IS NOT NULL", 13},
-		"vues":   {"SELECT COUNT(*) FROM sqlite_master WHERE type='view'", 2},
+		"vues":   {"SELECT COUNT(*) FROM sqlite_master WHERE type='view'", 3},
 	}
 	for label, c := range counts {
 		var got int
@@ -466,5 +466,37 @@ func TestTrackPointTableExistsButStaysEmpty(t *testing.T) {
 	}
 	if n != 0 {
 		t.Errorf("lignes = %d, attendu 0 sur un projet neuf", n)
+	}
+}
+
+// SQLite accepte à la création une vue qui nomme une colonne absente, et
+// n'échoue qu'à la première lecture : chaque vue est donc lue une fois.
+func TestEveryViewCanBeRead(t *testing.T) {
+	db, err := Create(newFile(t))
+	if err != nil {
+		t.Fatalf("Create : %v", err)
+	}
+	defer func() { _ = db.Close() }()
+
+	rows, err := db.SQL().Query(`SELECT name FROM sqlite_master WHERE type='view' ORDER BY name`)
+	if err != nil {
+		t.Fatalf("liste des vues : %v", err)
+	}
+	var views []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatalf("lecture : %v", err)
+		}
+		views = append(views, name)
+	}
+	_ = rows.Close()
+	if len(views) == 0 {
+		t.Fatal("aucune vue : le test ne vérifie rien")
+	}
+	for _, v := range views {
+		if _, err := db.SQL().Exec(`SELECT * FROM ` + v + ` LIMIT 1`); err != nil {
+			t.Errorf("%s illisible : %v", v, err)
+		}
 	}
 }
