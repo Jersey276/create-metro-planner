@@ -87,12 +87,12 @@ CREATE TABLE extrait_station_group (
     name   TEXT NOT NULL          -- nom de la gare : « Admin Office »
 ) STRICT;
 
--- Un quai dans un groupe, avec son libellé court (« A », « South », « Tram »).
+-- Un quai dans un groupe, avec son libellé court (« A », « South », « Tram »),
+-- tel que Navigator le stocke : par son nom seul. Le rattachement aux quais se
+-- lit dans vue_station_group_member ; le stocker ici le ferait emporter par
+-- chaque reconstruction de extrait_station.
 CREATE TABLE extrait_station_group_member (
     group_uuid     TEXT NOT NULL REFERENCES extrait_station_group(uuid) ON DELETE CASCADE,
-    station_uuid   TEXT REFERENCES extrait_station(uuid) ON DELETE CASCADE,
-    -- Navigator ne stocke que le nom du quai : si aucune gare ne correspond, on
-    -- garde le nom pour pouvoir le signaler au lieu de perdre l'information.
     station_name   TEXT NOT NULL,
     platform_label TEXT,
     PRIMARY KEY (group_uuid, station_name)
@@ -512,6 +512,18 @@ CREATE INDEX idx_conflict_pending ON sync_conflict(resolution) WHERE resolution 
 -- ---------------------------------------------------------------------------
 -- Vues de confort
 -- ---------------------------------------------------------------------------
+
+-- Chaque membre d'un groupe relié à TOUS les quais de son nom exact, casse
+-- comprise, d'où une ligne par quai. Un membre sans quai de ce nom garde une
+-- ligne à station_uuid nul, pour être signalé au lieu d'être perdu.
+CREATE VIEW vue_station_group_member AS
+SELECT
+    m.group_uuid,
+    s.uuid AS station_uuid,
+    m.station_name,
+    m.platform_label
+FROM extrait_station_group_member m
+LEFT JOIN extrait_station s ON s.name = m.station_name;
 
 -- Une ligne telle que l'interface l'affiche : nom saisi si présent, sinon repli sur
 -- le nom technique, sinon rien. Une ligne déduite d'un horaire n'a ni nom ni

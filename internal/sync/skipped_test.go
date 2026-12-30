@@ -43,6 +43,16 @@ var navigatorFiles = []string{
 	"createrailwaysnavigator_train_data.nbt",
 }
 
+// removeNavigator takes Navigator's files out of a copied save.
+func removeNavigator(t *testing.T, dir string) {
+	t.Helper()
+	for _, f := range navigatorFiles {
+		if err := os.Remove(filepath.Join(dir, "data", f)); err != nil {
+			t.Fatalf("retrait de %s : %v", f, err)
+		}
+	}
+}
+
 // L'arbitrage du 23/12/2026 : un extracteur qui n'a pas tourné laisse ses tables
 // en place. Un fichier déplacé ne doit pas effacer du fichier projet des lignes
 // qui existent toujours en jeu.
@@ -66,11 +76,7 @@ func TestASkippedExtractorKeepsItsTables(t *testing.T) {
 	}
 
 	// Le mod est retiré, ou ses fichiers déplacés.
-	for _, f := range navigatorFiles {
-		if err := os.Remove(filepath.Join(dir, "data", f)); err != nil {
-			t.Fatalf("retrait de %s : %v", f, err)
-		}
-	}
+	removeNavigator(t, dir)
 
 	res, err := sync.Import(db, dir, "test")
 	if err != nil {
@@ -115,11 +121,7 @@ func TestASkippedExtractorDoesNotFreezeTheOtherTables(t *testing.T) {
 		 VALUES ('fantome', 'Gare fantôme', 0, 64, 0, 0)`); err != nil {
 		t.Fatalf("insertion : %v", err)
 	}
-	for _, f := range navigatorFiles {
-		if err := os.Remove(filepath.Join(dir, "data", f)); err != nil {
-			t.Fatalf("retrait de %s : %v", f, err)
-		}
-	}
+	removeNavigator(t, dir)
 
 	if _, err := sync.Import(db, dir, "test"); err != nil {
 		t.Fatalf("réimport : %v", err)
@@ -191,11 +193,7 @@ func TestPreservedRowsDoNotOutliveTheirTrain(t *testing.T) {
 	}
 	vivants := rowCount(t, db, "extrait_measured_time")
 
-	for _, f := range navigatorFiles {
-		if err := os.Remove(filepath.Join(dir, "data", f)); err != nil {
-			t.Fatalf("retrait de %s : %v", f, err)
-		}
-	}
+	removeNavigator(t, dir)
 
 	if _, err := sync.Import(db, dir, "test"); err != nil {
 		t.Fatalf("réimport sans Navigator : %v", err)

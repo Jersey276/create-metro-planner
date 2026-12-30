@@ -177,10 +177,7 @@ func fillGroups(tx *sql.Tx, w *model.World) error {
 		})
 }
 
-// fillGroupMembers writes the platforms of every group.
-//
-// La clé primaire porte sur (groupe, nom de quai) et non sur l'UUID : Navigator
-// ne stocke que le nom, et une gare peut lui manquer.
+// fillGroupMembers writes the platforms of every group, by name only.
 func fillGroupMembers(tx *sql.Tx, w *model.World) error {
 	type row struct {
 		group  string
@@ -193,15 +190,11 @@ func fillGroupMembers(tx *sql.Tx, w *model.World) error {
 		}
 	}
 	return insertEach(tx, "quais des groupes",
-		`INSERT INTO extrait_station_group_member
-		 (group_uuid, station_uuid, station_name, platform_label)
-		 VALUES (?, ?, ?, ?)`,
+		`INSERT INTO extrait_station_group_member (group_uuid, station_name, platform_label)
+		 VALUES (?, ?, ?)`,
 		len(rows), func(i int) []any {
 			r := rows[i]
-			return []any{
-				r.group, nullString(r.member.StationUUID),
-				r.member.StationName, nullString(r.member.PlatformLabel),
-			}
+			return []any{r.group, r.member.StationName, nullString(r.member.PlatformLabel)}
 		})
 }
 

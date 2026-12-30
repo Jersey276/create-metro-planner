@@ -43,11 +43,11 @@ type StationGroup struct {
 	Members []StationGroupMember
 }
 
-// StationGroupMember links a platform to its group, with its short label.
+// StationGroupMember names a platform of a group, with its short label.
+//
+// Pas d'UUID : Navigator ne stocke que le nom, et un nom peut désigner
+// plusieurs quais.
 type StationGroupMember struct {
-	StationUUID string
-	// Conservé même sans correspondance : Navigator ne stocke que le nom, et le
-	// perdre empêcherait de signaler l'écart.
 	StationName   string
 	PlatformLabel string // « A », « South », « Tram »
 }

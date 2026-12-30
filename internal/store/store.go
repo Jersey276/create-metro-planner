@@ -28,7 +28,7 @@ var schemaSQL string
 // existant : ajout d'une table, d'une colonne NOT NULL, changement de contrainte.
 // La PROCÉDURE de migration reste à écrire ; cette constante en est
 // le préalable, puisqu'elle seule dit de quelle version on part.
-const SchemaVersion = 2
+const SchemaVersion = 3
 
 // Schema returns the SQL that builds an empty project file.
 //
@@ -111,7 +111,7 @@ func (db *DB) applySchema(ddl string) error {
 }
 
 // ErrOutdatedSchema is returned for a project file built by another schema version.
-var ErrOutdatedSchema = errors.New("fichier projet d'une autre version du schéma : il faut le recréer, la migration n'existant pas encore")
+var ErrOutdatedSchema = errors.New("fichier projet d'une autre version du schéma : recréez-le en réimportant la sauvegarde ; les données saisies se reprennent depuis un export YAML fait avant la mise à jour de l'outil")
 
 // ErrNotAProject is returned for a file that is not a project file.
 var ErrNotAProject = errors.New("ce fichier n'est pas un fichier projet")
