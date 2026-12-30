@@ -29,7 +29,7 @@ func journal(tx *sql.Tx, direction, path, toolVersion, status, message string, i
 		if _, err := tx.Exec(
 			`INSERT INTO sync_export_issue (export_id, severity, location, message)
 			 VALUES (?, ?, ?, ?)`,
-			id, i.Severity, nullString(i.Location), i.Message); err != nil {
+			id, i.Severity, nullString(i.where()), i.Message); err != nil {
 			return fmt.Errorf("journal d'une anomalie : %w", err)
 		}
 	}

@@ -80,7 +80,8 @@ Ce qu'il faut sur la machine :
   Debian et Ubuntu).
 
 Les projets, un fichier par map, vont dans un dossier `metro-planner` à côté de
-l'exécutable.
+l'exécutable. Les données saisies s'y exportent en YAML, dans `<projet>.yaml`,
+pour être corrigées à la main puis réimportées depuis l'accueil.
 
 | Option | Effet |
 | --- | --- |

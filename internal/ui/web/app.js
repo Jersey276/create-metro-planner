@@ -106,17 +106,17 @@ async function refresh() {
         h("button", { class: "principal", onclick: openImport }, "Importer une map")));
     return;
   }
-  let sum;
+  let sum, ex;
   try {
-    sum = await api("/api/summary");
+    [sum, ex] = await Promise.all([api("/api/summary"), api("/api/exchange")]);
   } catch (err) {
     main.replaceChildren(h("p", { class: "erreur" }, err.message));
     return;
   }
-  main.replaceChildren(summaryView(sum));
+  main.replaceChildren(summaryView(sum, ex));
 }
 
-function summaryView(s) {
+function summaryView(s, ex) {
   const imported = s.imports.length > 0;
   return h("div", { class: "grille" },
     h("section", { class: "carte-info" },
@@ -151,8 +151,110 @@ function summaryView(s) {
             h("td", {}, i.conflicts ? `⚠ ${i.conflicts}` : ""),
             h("td", {}, i.status === "ok" &&
               h("a", { href: "#", onclick: (e) => { e.preventDefault(); showReport(i.id); } }, "rapport"))))))
-        : h("p", { class: "discret" }, "Aucun.")));
+        : h("p", { class: "discret" }, "Aucun.")),
+
+    exchangeView(ex));
 }
+
+// --- Données saisies ---------------------------------------------------------
+
+const sens = { export: "Export", import: "Réimport" };
+const gravites = { error: "erreur", warning: "avertissement" };
+
+function exchangeView(ex) {
+  return h("section", {},
+    h("h3", {}, "Données saisies"),
+    h("p", {}, "Fichier d'échange : ", h("code", {}, ex.path)),
+    ex.edited && h("p", { class: "alerte" },
+      "⚠ Le fichier a été modifié depuis le dernier échange : réimportez-le pour garder ces modifications."),
+    h("div", { class: "ligne" },
+      h("button", { type: "button", onclick: exportEntered }, "Exporter"),
+      h("button", { type: "button", disabled: !ex.exists, onclick: openReimport }, "Réimporter")),
+    ex.history.length > 0 ? h("table", { class: "compte" },
+      h("tbody", {}, ex.history.map((e) =>
+        h("tr", {},
+          h("td", { class: "date" }, date(e.at)),
+          h("td", {}, sens[e.direction] || e.direction),
+          h("td", {}, e.status === "ok" ? "✓" : `refusé${e.issues ? ` (${plural(e.issues, "anomalie")})` : ""}`)))))
+      : h("p", { class: "discret" }, "Aucun échange."));
+}
+
+// ask shows a confirmation in the page: a window.confirm n'est pas garanti dans
+// la vue web de chaque système.
+function ask(text, label) {
+  const d = $("confirmation");
+  $("confirmation-texte").textContent = text;
+  $("confirmation-oui").textContent = label;
+  d.returnValue = "";
+  d.showModal();
+  return new Promise((resolve) => d.addEventListener("close", () => resolve(d.returnValue === "oui"), { once: true }));
+}
+
+// exportEntered lets the server tell an edited file apart: la carte affichée a
+// pu être dessinée avant que le joueur retouche le fichier.
+async function exportEntered() {
+  try {
+    try {
+      await api("/api/export", {});
+    } catch (err) {
+      if (err.status !== 412) throw err;
+      if (!await ask(err.message, "Écraser")) return;
+      await api("/api/export", { overwrite: true });
+    }
+    await refresh();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+let checkedDigest = "";
+
+async function openReimport() {
+  const body = $("reimport-corps");
+  const apply = $("reimport-appliquer");
+  apply.disabled = true;
+  checkedDigest = "";
+  body.replaceChildren(h("p", { class: "attente" }, "Vérification du fichier…"));
+  $("reimport").showModal();
+  let c;
+  try {
+    c = await api("/api/reimport/check", {});
+  } catch (err) {
+    body.replaceChildren(h("p", { class: "erreur" }, err.message));
+    return;
+  }
+  body.replaceChildren(
+    c.issues.length > 0
+      ? h("ul", { class: "anomalies" }, c.issues.map((i) => h("li", { class: i.severity },
+        h("strong", {}, gravites[i.severity] || i.severity), " ",
+        i.line ? `ligne ${i.line}, colonne ${i.column}` : "", i.location ? ` (${i.location})` : "",
+        " : ", i.message)))
+      : h("p", { class: "ok" }, "✓ Fichier valide."),
+    c.fatal
+      ? h("p", { class: "erreur" }, "Rien ne sera appliqué : corrigez le fichier, puis vérifiez-le de nouveau.")
+      : h("div", {},
+        h("table", { class: "compte" },
+          h("thead", {}, h("tr", {}, h("th", {}, ""), h("th", {}, "Dans le projet"), h("th", {}, "Dans le fichier"))),
+          h("tbody", {}, c.file.map((f, k) =>
+            h("tr", {}, h("th", {}, f.label),
+              h("td", { class: "nombre" }, String(c.current[k].value)),
+              h("td", { class: "nombre" }, String(f.value)))))),
+        h("p", {}, "Le fichier remplace toutes les données saisies du projet : ce qui en a été retiré disparaît.")));
+  checkedDigest = c.digest;
+  apply.disabled = c.fatal;
+}
+
+
+$("reimport-appliquer").addEventListener("click", async () => {
+  $("reimport-appliquer").disabled = true;
+  try {
+    await api("/api/reimport", { digest: checkedDigest });
+    $("reimport").close();
+    await refresh();
+  } catch (err) {
+    $("reimport-corps").append(h("p", { class: "erreur" }, err.message));
+  }
+});
 
 // Un mod s'affiche avec ce qui a permis de trancher : « déclaré sans données »
 // est un état normal, qu'il ne faut pas prendre pour une lecture ratée.

@@ -13,6 +13,8 @@ type Issue struct {
 	Severity string // warning, error
 	Location string // chemin dans le YAML, par exemple reseaux[1].regles[0]
 	Message  string
+	// Line et Column valent 0 tant que Check ne les a pas relevées.
+	Line, Column int
 }
 
 // ErrRejected says the file was refused and nothing was applied.
@@ -145,4 +147,16 @@ var enteredWriteOrder = []string{
 	"saisi_carriage_role",
 	"saisi_composition",
 	"saisi_livery",
+}
+
+// where is the issue's location as the journal keeps it: path, line and column.
+func (i Issue) where() string {
+	if i.Line == 0 {
+		return i.Location
+	}
+	pos := fmt.Sprintf("ligne %d colonne %d", i.Line, i.Column)
+	if i.Location == "" {
+		return pos
+	}
+	return i.Location + ", " + pos
 }

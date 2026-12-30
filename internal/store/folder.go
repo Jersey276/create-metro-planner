@@ -53,14 +53,18 @@ func (f Folder) List() ([]ProjectFile, error) {
 }
 
 // Path returns where the project file of name lives.
-//
+func (f Folder) Path(name string) (string, error) { return f.file(name, projectExt) }
+
+// ExchangePath returns where the exchange file of project name lives, next to the project.
+func (f Folder) ExchangePath(name string) (string, error) { return f.file(name, ".yaml") }
+
 // Le nom vient d'un nom de dossier de sauvegarde, mais aussi de l'interface :
 // un séparateur ou « .. » ferait écrire hors du dossier de projets.
-func (f Folder) Path(name string) (string, error) {
+func (f Folder) file(name, ext string) (string, error) {
 	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
 		return "", fmt.Errorf("%w : %q", ErrBadProjectName, name)
 	}
-	return filepath.Join(f.Dir, name+projectExt), nil
+	return filepath.Join(f.Dir, name+ext), nil
 }
 
 // Exists reports whether the project file of name is there.

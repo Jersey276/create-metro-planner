@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/Jersey276/create-metro-planner/internal/exchange"
 	"github.com/Jersey276/create-metro-planner/internal/model"
 	"github.com/Jersey276/create-metro-planner/internal/store"
 )
@@ -19,6 +20,10 @@ func (a *app) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/import", a.postImport)
 	mux.HandleFunc("GET /api/summary", a.getSummary)
 	mux.HandleFunc("GET /api/report", a.getReport)
+	mux.HandleFunc("GET /api/exchange", a.getExchange)
+	mux.HandleFunc("POST /api/export", a.postExport)
+	mux.HandleFunc("POST /api/reimport/check", a.postReimportCheck)
+	mux.HandleFunc("POST /api/reimport", a.postReimport)
 }
 
 // State is the header's content: the project folder and the open project.
@@ -175,12 +180,16 @@ func decodePath(w http.ResponseWriter, r *http.Request) (string, bool) {
 func fail(w http.ResponseWriter, err error) {
 	code := http.StatusInternalServerError
 	switch {
-	case errors.Is(err, errBusy):
+	case errors.Is(err, errBusy), errors.Is(err, errStale):
 		code = http.StatusConflict
-	case errors.Is(err, errNoProject), errors.Is(err, errNoImport), errors.Is(err, fs.ErrNotExist):
+	case errors.Is(err, errNoProject), errors.Is(err, errNoImport), errors.Is(err, errNoExchange), errors.Is(err, fs.ErrNotExist):
 		code = http.StatusNotFound
+	case errors.Is(err, errEdited):
+		code = http.StatusPreconditionFailed
 	case errors.Is(err, store.ErrBadProjectName):
 		code = http.StatusBadRequest
+	case errors.Is(err, exchange.ErrRejected):
+		code = http.StatusUnprocessableEntity
 	}
 	http.Error(w, err.Error(), code)
 }
