@@ -5,12 +5,14 @@
 //
 // # Règle de dépendance
 //
-// Ce paquet ne lit que store et analysis, jamais la sauvegarde : il n'importe ni
-// nbt ni reader, même indirectement par sync. TestUIDoesNotReadSaves l'impose.
+// Ce paquet ne lit que la base du projet (store, conflict, analysis), jamais la
+// sauvegarde : il n'importe ni nbt ni reader, même indirectement par sync.
+// TestUIDoesNotReadSaves l'impose.
 //
 // L'import, qu'il faut pourtant lancer depuis l'interface, lui est donc fourni
 // par la commande sous la forme de l'interface Saves : trouver les sauvegardes,
-// en détecter les mods, les importer dans un fichier projet.
+// en détecter les mods, les importer dans un fichier projet. La résolution des
+// conflits, qui ne lit que la base, est appelée directement dans conflict.
 //
 // # Projets
 //

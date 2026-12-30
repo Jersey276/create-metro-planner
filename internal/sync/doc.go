@@ -17,5 +17,12 @@
 // conflit. Tant qu'il n'est pas tranché, la donnée saisie est conservée : l'outil ne
 // décide pas à la place du joueur.
 //
+// # Ce qu'il laisse à trancher
+//
+// La résolution des conflits vit dans le paquet conflict, qui ne lit que la base
+// du projet. La détection parcourt sa liste des tables saisies (conflict.Entered) :
+// ce qui lève un conflit est aussi ce qu'un rattachement reporte ou qu'une
+// suppression efface.
+//
 // Voir docs/architecture.md §2.4.
 package sync

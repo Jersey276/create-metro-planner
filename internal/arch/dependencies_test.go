@@ -121,3 +121,16 @@ func TestExchangeDoesNotReadSaves(t *testing.T) {
 		}
 	}
 }
+
+// conflict ne lit que la base du projet : ui l'importe pour trancher les
+// conflits, et le ferait lire la sauvegarde s'il dépendait de sync ou de reader.
+func TestConflictReadsOnlyTheProject(t *testing.T) {
+	for _, dep := range deps(t, module+"/internal/conflict") {
+		if strings.HasSuffix(dep, "/internal/sync") ||
+			strings.HasSuffix(dep, "/internal/nbt") ||
+			strings.Contains(dep, "/internal/reader") ||
+			strings.HasSuffix(dep, "/internal/anvil") {
+			t.Errorf("conflict importe %s : la résolution ne doit lire que le projet", dep)
+		}
+	}
+}

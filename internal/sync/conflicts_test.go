@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"testing"
 
+	"github.com/Jersey276/create-metro-planner/internal/conflict"
 	sync "github.com/Jersey276/create-metro-planner/internal/sync"
 )
 
@@ -284,8 +285,8 @@ func TestEveryEnteredTableRaisesItsOwnConflict(t *testing.T) {
 	}
 }
 
-// La décision du joueur survit aux imports suivants : c'est la raison d'être du
-// non-doublonnage. Un conflit arbitré ne doit pas réapparaître « pending ».
+// R-58 : la décision du joueur survit aux imports suivants. Une saisie gardée
+// dont l'entité reste absente ne refait pas conflit : aucun import ne la voit disparaître.
 func TestAnArbitratedConflictStaysArbitrated(t *testing.T) {
 	db := newProject(t)
 	dir := saveDir(t, "elderland")
@@ -306,9 +307,13 @@ func TestAnArbitratedConflictStaysArbitrated(t *testing.T) {
 	if err != nil {
 		t.Fatalf("import qui lève le conflit : %v", err)
 	}
-	if _, err := db.SQL().Exec(
-		`UPDATE sync_conflict SET resolution = 'kept', resolved_at = '2026-12-23T00:00:00Z'
-		  WHERE import_id = ? AND entity_uuid = 'fantome'`, raised.ImportID); err != nil {
+	var id int64
+	if err := db.SQL().QueryRow(
+		`SELECT id FROM sync_conflict WHERE import_id = ? AND entity_uuid = 'fantome'`, raised.ImportID,
+	).Scan(&id); err != nil {
+		t.Fatalf("lecture du conflit : %v", err)
+	}
+	if err := conflict.Resolve(db, id, conflict.Kept, ""); err != nil {
 		t.Fatalf("arbitrage : %v", err)
 	}
 
@@ -360,9 +365,9 @@ func TestAManualLineIsNeverAConflict(t *testing.T) {
 	}
 }
 
-// Une entité qui disparaît, revient, puis redisparaît ne vaut qu'un conflit.
-// C'est le cas que le filtre sur l'état antérieur ne couvre pas : à chaque
-// retour elle repasse par cet état, et seul le non-doublonnage tient alors.
+// Une entité qui disparaît, revient, puis redisparaît sans arbitrage entre-temps
+// ne vaut qu'un conflit en attente. Le filtre sur l'état antérieur ne couvre pas
+// ce cas : à chaque retour elle repasse par cet état, et seul le non-doublonnage tient.
 func TestAFlappingEntityRaisesASingleConflict(t *testing.T) {
 	db := newProject(t)
 	dir := saveDir(t, "elderland")
@@ -395,5 +400,66 @@ func TestAFlappingEntityRaisesASingleConflict(t *testing.T) {
 	}
 	if total != 1 {
 		t.Errorf("%d lignes de conflit après trois disparitions, attendu 1", total)
+	}
+}
+
+// R-12 bis puis R-58 : une saisie gardée survit aux imports sans être signalée
+// de nouveau. Si l'entité revient puis redisparaît, une nouvelle décision est
+// demandée, la précédente restant au journal.
+func TestADecidedConflictIsRaisedAgainOnANewDisappearance(t *testing.T) {
+	db := newProject(t)
+	dir := saveDir(t, "elderland")
+	if _, err := sync.Import(db, dir, "test"); err != nil {
+		t.Fatalf("import initial : %v", err)
+	}
+	disappear := func() {
+		t.Helper()
+		for _, q := range []string{
+			`INSERT OR IGNORE INTO extrait_station (uuid, name) VALUES ('fantome', 'Gare fantôme')`,
+			`INSERT OR IGNORE INTO saisi_station_type (station_uuid, forced_type) VALUES ('fantome', 'turnback')`,
+		} {
+			if _, err := db.SQL().Exec(q); err != nil {
+				t.Fatalf("%s : %v", q, err)
+			}
+		}
+		if _, err := sync.Import(db, dir, "test"); err != nil {
+			t.Fatalf("import : %v", err)
+		}
+	}
+	count := func() (total, pending int) {
+		t.Helper()
+		if err := db.SQL().QueryRow(
+			`SELECT count(*), coalesce(sum(resolution = 'pending'), 0) FROM sync_conflict WHERE entity_uuid = 'fantome'`,
+		).Scan(&total, &pending); err != nil {
+			t.Fatal(err)
+		}
+		return total, pending
+	}
+
+	disappear()
+	var first int64
+	if err := db.SQL().QueryRow(`SELECT id FROM sync_conflict WHERE entity_uuid = 'fantome'`).Scan(&first); err != nil {
+		t.Fatal(err)
+	}
+	if err := conflict.Resolve(db, first, conflict.Kept, ""); err != nil {
+		t.Fatalf("Resolve : %v", err)
+	}
+	if _, err := sync.Import(db, dir, "test"); err != nil {
+		t.Fatalf("import après arbitrage : %v", err)
+	}
+	if total, pending := count(); total != 1 || pending != 0 {
+		t.Fatalf("après arbitrage : %d conflits dont %d en attente, attendu 1 et 0", total, pending)
+	}
+
+	disappear()
+	if total, pending := count(); total != 2 || pending != 1 {
+		t.Errorf("après une nouvelle disparition : %d conflits dont %d en attente, attendu 2 et 1", total, pending)
+	}
+	var res string
+	if err := db.SQL().QueryRow(`SELECT resolution FROM sync_conflict WHERE id = ?`, first).Scan(&res); err != nil {
+		t.Fatal(err)
+	}
+	if res != "kept" {
+		t.Errorf("la première décision est devenue %q", res)
 	}
 }

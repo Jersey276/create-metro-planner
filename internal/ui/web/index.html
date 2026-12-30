@@ -56,6 +56,21 @@
     </form>
   </dialog>
 
+  <dialog id="rattacher">
+    <form method="dialog" class="entete">
+      <h2>Rattacher ailleurs</h2>
+      <button aria-label="Fermer">✕</button>
+    </form>
+    <p id="rattacher-sujet"></p>
+    <label for="cible">Reporter la saisie sur</label>
+    <select id="cible"></select>
+    <div id="rattacher-apercu"></div>
+    <form method="dialog" class="actions">
+      <button>Annuler</button>
+      <button id="rattacher-confirmer" type="button" class="principal" disabled>Rattacher</button>
+    </form>
+  </dialog>
+
   <dialog id="confirmation">
     <p id="confirmation-texte"></p>
     <form method="dialog" class="actions">
