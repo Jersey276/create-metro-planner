@@ -37,11 +37,8 @@ func seatsByMod(t *testing.T, save string) map[string]int {
 	for _, tv := range nbt.ListOrEmpty(root, keyTrains) {
 		for _, cv := range nbt.ListOrEmpty(tv.(nbt.Compound), keyCarriages) {
 			ct, _ := nbt.GetCompound(cv.(nbt.Compound), keyEntity, keyContraption)
-			palette := nbt.ListOrEmpty(ct, keyBlocks, keyPalette)
-			for _, bv := range nbt.ListOrEmpty(ct, keyBlocks, keyBlockList) {
-				state := nbt.GetIntOr(bv.(nbt.Compound), -1, "State")
-				name := nbt.GetStringOr(palette[state].(nbt.Compound), "", "Name")
-				if isSeat(name) {
+			for _, name := range blockNames(ct) {
+				if seat, _ := classify(name); seat {
 					out[strings.SplitN(name, ":", 2)[0]]++
 				}
 			}
@@ -86,49 +83,43 @@ func TestMidwaySeatsCountCreateAndInteriorsBlocks(t *testing.T) {
 	if by := seatsByMod(t, "midway"); by["create"] != 1619 || by["interiors"] != 1700 {
 		t.Errorf("sièges par mod = %v, attendu 1 619 Create et 1 700 Interiors", by)
 	}
-	// Un coffre et un tonneau, sur le train « Maintenance ».
 	if slots != 54 {
 		t.Errorf("emplacements de stockage = %d, attendu 54", slots)
 	}
 }
 
-func TestIsSeat(t *testing.T) {
-	for name, want := range map[string]bool{
-		"create:red_seat":              true,
-		"create:light_blue_seat":       true,
-		"interiors:cyan_floor_chair":   true,
-		"interiors:brown_chair":        true,
-		"interiors:kelp_seat":          true,
-		"interiors:kelp_floor_chair":   true,
-		"interiors:red_cushion":        false,
-		"interiors:seatwood_planks":    false,
-		"interiors:wall_mounted_table": false,
-		"create:controls":              false,
-		"copycats:copycat_slab":        false,
-		"minecraft:oak_stairs":         false,
+func TestClassify(t *testing.T) {
+	cases := []struct {
+		name  string
+		seat  bool
+		slots int
+	}{
+		{"create:red_seat", true, 0},
+		{"create:light_blue_seat", true, 0},
+		{"interiors:cyan_floor_chair", true, 0},
+		{"interiors:brown_chair", true, 0},
+		{"interiors:kelp_seat", true, 0},
+		{"interiors:kelp_floor_chair", true, 0},
+		{"interiors:red_cushion", false, 0},
+		{"interiors:seatwood_planks", false, 0},
+		{"interiors:wall_mounted_table", false, 0},
+		{"create:controls", false, 0},
+		{"copycats:copycat_slab", false, 0},
+		{"minecraft:oak_stairs", false, 0},
 		// Un siège d'un autre mod n'est pas reconnu tant qu'il n'a pas été vérifié.
-		"othermod:red_seat": false,
-	} {
-		if got := isSeat(name); got != want {
-			t.Errorf("isSeat(%q) = %v, attendu %v", name, got, want)
-		}
+		{"othermod:red_seat", false, 0},
+		{"minecraft:chest", false, 27},
+		{"minecraft:trapped_chest", false, 27},
+		{"minecraft:barrel", false, 27},
+		{"minecraft:shulker_box", false, 27},
+		{"minecraft:lime_shulker_box", false, 27},
+		{"create:item_vault", false, 20},
+		{"create:toolbox", false, 0},
+		{"create:depot", false, 0},
 	}
-}
-
-func TestStorageSlots(t *testing.T) {
-	for name, want := range map[string]int{
-		"minecraft:chest":            27,
-		"minecraft:trapped_chest":    27,
-		"minecraft:barrel":           27,
-		"minecraft:shulker_box":      27,
-		"minecraft:lime_shulker_box": 27,
-		"create:item_vault":          20,
-		"create:toolbox":             0,
-		"create:depot":               0,
-		"create:red_seat":            0,
-	} {
-		if got := storageSlots(name); got != want {
-			t.Errorf("storageSlots(%q) = %d, attendu %d", name, got, want)
+	for _, c := range cases {
+		if seat, slots := classify(c.name); seat != c.seat || slots != c.slots {
+			t.Errorf("classify(%q) = %v, %d, attendu %v, %d", c.name, seat, slots, c.seat, c.slots)
 		}
 	}
 }
@@ -156,14 +147,17 @@ func TestCountContentsToleratesBrokenContraptions(t *testing.T) {
 		keyPalette:   []any{"pas un compound", nbt.Compound{"Name": "create:red_seat"}},
 		keyBlockList: []any{nbt.Compound{"State": int32(7)}, nbt.Compound{}, "x", nbt.Compound{"State": int32(1)}},
 	}}
-	for name, ct := range map[string]nbt.Compound{"absente": nil, "abîmée": broken} {
-		seats, slots := countContents(ct)
-		want := 0
-		if name == "abîmée" {
-			want = 1
-		}
-		if seats != want || slots != 0 {
-			t.Errorf("%s : places = %d, emplacements = %d, attendu %d et 0", name, seats, slots, want)
+	cases := []struct {
+		name        string
+		contraption nbt.Compound
+		seats       int
+	}{
+		{"absente", nil, 0},
+		{"abîmée", broken, 1},
+	}
+	for _, c := range cases {
+		if seats, slots := countContents(c.contraption); seats != c.seats || slots != 0 {
+			t.Errorf("%s : places = %d, emplacements = %d, attendu %d et 0", c.name, seats, slots, c.seats)
 		}
 	}
 }

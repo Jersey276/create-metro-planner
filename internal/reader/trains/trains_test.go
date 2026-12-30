@@ -173,8 +173,6 @@ func TestElectrificationIgnoresFieldPresence(t *testing.T) {
 	}
 }
 
-// La conduite automatique se lit sur FrontBlazeConductor et BackBlazeConductor
-// de Entity/Contraption : ces drapeaux n'existent pas au niveau de Carriages[].
 func TestAutoDrivenComesFromBlazeConductors(t *testing.T) {
 	w := world(t, "midway")
 	auto := 0
@@ -400,14 +398,11 @@ func TestControlsAreReadFromBothEnds(t *testing.T) {
 			}
 		}
 	}
-	// 40 à l'avant, 38 à l'arrière, 6 aux deux.
 	if withControls != 72 {
 		t.Errorf("wagons aux commandes = %d, attendu 72", withControls)
 	}
 }
 
-// Un conducteur présent n'est pas un poste de conduite : les drapeaux de
-// Carriages[] ne donnent ni les commandes ni la conduite automatique.
 func TestCarriageConductorFlagsAreNotControls(t *testing.T) {
 	train := nbt.Compound{keyCarriages: []any{
 		nbt.Compound{"FrontConductor": int8(1), "BackConductor": int8(1)},

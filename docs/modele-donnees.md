@@ -157,6 +157,10 @@ précautions tirées de l'exploration :
   banquettes Create: Interiors, siège du conducteur compris — et **`storage_slots`** les
   emplacements des conteneurs embarqués (D-84 et D-85 du lot 2). La liste
   `Contraption/Seats` n'est pas retenue : elle est vide sur certaines rames.
+- **`passenger_seats`** vaut `seats` moins le siège du conducteur sur un wagon à
+  commandes d'un train qui n'est pas conduit par blaze burner. Elle est calculée à
+  l'import, par `analysis.DeduceRoles`, et c'est la seule écriture de cette règle : la
+  vue `vue_carriage` la lit selon le rôle effectif (D-87 du lot 2).
 - **`has_controls`** se lit sur `FrontControls` / `BackControls` de la contraption, et
   **`auto_driven`** sur `FrontBlazeConductor` / `BackBlazeConductor` (D-86 du lot 2).
 

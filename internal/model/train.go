@@ -51,9 +51,10 @@ type Carriage struct {
 	// main.
 	Role        CarriageRole
 	HasControls bool
-	// Blocs-sièges posés, siège du conducteur compris : c'est la capacité
-	// comptée, selon le rôle, qui le retire.
-	Seats            int
+	// Blocs-sièges posés, siège du conducteur compris.
+	Seats int
+	// Seats moins le siège du conducteur, posé par analysis.DeduceRoles.
+	PassengerSeats   int
 	StorageSlots     int
 	HasElectricMotor bool
 	// Empattement, soit la distance entre les deux bogies, et NON la longueur

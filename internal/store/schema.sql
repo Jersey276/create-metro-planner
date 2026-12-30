@@ -289,13 +289,14 @@ CREATE TABLE extrait_carriage (
                                            'passenger', 'baggage', 'freight',
                                            'technical')),
     -- Commandes de conduite (FrontControls / BackControls de la contraption).
-    -- La présence d'un conducteur ne suffit pas.
     has_controls      INTEGER CHECK (has_controls IN (0, 1)),
     -- seats : blocs-sièges posés (Create et Create: Interiors), siège du
     -- conducteur compris ; la liste Contraption/Seats n'est pas fiable.
+    -- passenger_seats : seats moins le siège du conducteur, calculé à l'import.
     -- storage_slots : emplacements des conteneurs embarqués.
     -- La capacité comptée selon le rôle est dans vue_carriage.
     seats             INTEGER,
+    passenger_seats   INTEGER,
     storage_slots     INTEGER,
     has_electric_motor INTEGER CHECK (has_electric_motor IN (0, 1)),
     -- Empattement : la distance entre les deux bogies du wagon
@@ -538,8 +539,8 @@ LEFT JOIN saisi_line s ON s.line_uuid = l.uuid;
 
 -- Rôle effectif d'un wagon : la correction manuelle prime sur la déduction. La
 -- capacité comptée suit le rôle effectif, pour qu'une correction la change sans
--- réimport. Une voiture pilote laisse une place au conducteur, sauf sous blaze
--- burner (même règle que la déduction, dans internal/analysis).
+-- réimport. Les places voyageurs, siège du conducteur déjà retiré, viennent de
+-- l'import : la règle n'est écrite qu'en Go.
 CREATE VIEW vue_carriage AS
 SELECT
     train_uuid,
@@ -549,26 +550,20 @@ SELECT
     seats,
     storage_slots,
     wheelbase,
-    CASE role
-        WHEN 'passenger'       THEN seats
-        WHEN 'driving_trailer' THEN seats - (has_controls AND NOT auto_driven AND seats > 0)
-        ELSE 0
-    END AS passenger_capacity,
+    CASE WHEN role IN ('passenger', 'driving_trailer') THEN passenger_seats ELSE 0 END AS passenger_capacity,
     CASE WHEN role IN ('passenger', 'baggage') THEN storage_slots ELSE 0 END AS baggage_capacity,
     CASE WHEN role = 'freight' THEN storage_slots ELSE 0 END AS freight_capacity
 FROM (
     SELECT
         c.train_uuid,
         c.position,
-        COALESCE(r.role, c.role)     AS role,
-        r.role IS NOT NULL           AS role_is_manual,
-        COALESCE(c.seats, 0)         AS seats,
-        COALESCE(c.storage_slots, 0) AS storage_slots,
-        c.wheelbase,
-        COALESCE(c.has_controls, 0)  AS has_controls,
-        COALESCE(t.auto_driven, 0)   AS auto_driven
+        COALESCE(r.role, c.role)       AS role,
+        r.role IS NOT NULL             AS role_is_manual,
+        COALESCE(c.seats, 0)           AS seats,
+        COALESCE(c.passenger_seats, 0) AS passenger_seats,
+        COALESCE(c.storage_slots, 0)   AS storage_slots,
+        c.wheelbase
     FROM extrait_carriage c
-    JOIN extrait_train t ON t.uuid = c.train_uuid
     LEFT JOIN saisi_carriage_role r
            ON r.train_uuid = c.train_uuid AND r.position = c.position
 );

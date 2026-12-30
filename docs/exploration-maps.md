@@ -932,7 +932,7 @@ Relevé le 30/12/2026 sur l'extrait figé, au démarrage de F3.
 | **Places retenues (blocs-sièges, D-84)** | **98** | **3 319** |
 | Total des listes `Contraption/Seats` | 98 | 3 217 |
 | Conteneurs | 0 | 1 coffre et 1 tonneau, sur « Maintenance » : 54 emplacements |
-| `FrontControls` / `BackControls` à 1 | 5 / 4 | 40 / 38, soit **72 wagons** |
+| `FrontControls` / `BackControls` à 1 | 5 / 4 | 40 / 38, dont 6 aux deux bouts, soit **72 wagons** |
 | `FrontBlazeConductor` / `BackBlazeConductor` à 1 | 2 / 2 | 35 / 35 |
 | Trains conduits par blaze burner | 2 sur 3 | 35 sur 38 |
 | Blocs `create:controls` dans les contraptions | 13 | 78 |

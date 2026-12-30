@@ -29,51 +29,35 @@ var slotsPerBlock = map[string]int{
 	"create:item_vault":       20,
 }
 
-// isSeat tells whether a block is one passenger seat.
+// classify tells whether a block is one passenger seat, and how many item slots
+// it holds.
 //
-// La liste reprend l'étiquette create:seats, complétée par Create: Interiors
+// Les sièges reprennent l'étiquette create:seats, complétée par Create: Interiors
 // (fauteuils, banquettes et siège en varech). Une banquette Interiors ne peut
 // figurer dans une contraption que si le mod est chargé : la reconnaître ne
 // demande donc pas de consulter sa détection.
-func isSeat(name string) bool {
-	switch {
-	case strings.HasPrefix(name, "create:"):
-		return strings.HasSuffix(name, "_seat")
-	case strings.HasPrefix(name, "interiors:"):
-		return strings.HasSuffix(name, "_chair") || strings.HasSuffix(name, "_seat")
-	}
-	return false
-}
-
-// storageSlots is how many item slots one block holds, 0 for a non-container.
-func storageSlots(name string) int {
-	if strings.HasPrefix(name, "minecraft:") && strings.HasSuffix(name, "_shulker_box") {
-		return slotsPerBlock["minecraft:shulker_box"]
-	}
-	return slotsPerBlock[name]
-}
-
-// countContents counts the seats and item slots of a carriage's contraption.
-//
-// Les places se comptent sur les blocs-sièges et non sur la liste Seats de la
-// contraption, que Create laisse vide sur certaines rames.
-//
-// BlockList désigne chaque bloc par son rang dans Palette : on qualifie la
-// palette une fois, puis on additionne.
-func countContents(contraption nbt.Compound) (seats, slots int) {
-	palette := nbt.ListOrEmpty(contraption, keyBlocks, keyPalette)
-	seatAt := make([]bool, len(palette))
-	slotsAt := make([]int, len(palette))
-	for i, pv := range palette {
-		p, ok := pv.(nbt.Compound)
-		if !ok {
-			continue
+func classify(name string) (seat bool, slots int) {
+	ns, id, _ := strings.Cut(name, ":")
+	switch ns {
+	case "create":
+		seat = strings.HasSuffix(id, "_seat")
+	case "interiors":
+		seat = strings.HasSuffix(id, "_chair") || strings.HasSuffix(id, "_seat")
+	case "minecraft":
+		if strings.HasSuffix(id, "_shulker_box") {
+			return false, slotsPerBlock["minecraft:shulker_box"]
 		}
-		name := nbt.GetStringOr(p, "", "Name")
-		seatAt[i] = isSeat(name)
-		slotsAt[i] = storageSlots(name)
 	}
-	for _, bv := range nbt.ListOrEmpty(contraption, keyBlocks, keyBlockList) {
+	return seat, slotsPerBlock[name]
+}
+
+// blockNames lists the name of every block of a contraption, one per BlockList
+// entry; a malformed entry is skipped.
+func blockNames(contraption nbt.Compound) []string {
+	palette := nbt.ListOrEmpty(contraption, keyBlocks, keyPalette)
+	blocks := nbt.ListOrEmpty(contraption, keyBlocks, keyBlockList)
+	names := make([]string, 0, len(blocks))
+	for _, bv := range blocks {
 		b, ok := bv.(nbt.Compound)
 		if !ok {
 			continue
@@ -82,10 +66,26 @@ func countContents(contraption nbt.Compound) (seats, slots int) {
 		if state < 0 || state >= int64(len(palette)) {
 			continue
 		}
-		if seatAt[state] {
+		p, ok := palette[state].(nbt.Compound)
+		if !ok {
+			continue
+		}
+		names = append(names, nbt.GetStringOr(p, "", "Name"))
+	}
+	return names
+}
+
+// countContents counts the seats and item slots of a carriage's contraption.
+//
+// Les places se comptent sur les blocs-sièges : Create laisse vide la liste Seats
+// de la contraption sur certaines rames.
+func countContents(contraption nbt.Compound) (seats, slots int) {
+	for _, name := range blockNames(contraption) {
+		seat, n := classify(name)
+		if seat {
 			seats++
 		}
-		slots += slotsAt[state]
+		slots += n
 	}
 	return seats, slots
 }

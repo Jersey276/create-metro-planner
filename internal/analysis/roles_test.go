@@ -111,3 +111,21 @@ func TestPassengerSeats(t *testing.T) {
 		}
 	}
 }
+
+// Les places voyageurs sont posées sur le wagon, pour que l'import les écrive
+// sans refaire le calcul.
+func TestDeduceRolesSetsPassengerSeats(t *testing.T) {
+	w := &model.World{Trains: []model.Train{
+		{Carriages: []model.Carriage{car(true, 15, 0), car(false, 18, 0)}},
+		{AutoDriven: true, Carriages: []model.Carriage{car(true, 15, 0)}},
+	}}
+	DeduceRoles(w)
+	got := []int{
+		w.Trains[0].Carriages[0].PassengerSeats,
+		w.Trains[0].Carriages[1].PassengerSeats,
+		w.Trains[1].Carriages[0].PassengerSeats,
+	}
+	if want := []int{14, 18, 15}; !slices.Equal(got, want) {
+		t.Errorf("places voyageurs = %v, attendu %v", got, want)
+	}
+}

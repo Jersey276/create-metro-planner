@@ -1,18 +1,38 @@
 package sync_test
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
+	"github.com/Jersey276/create-metro-planner/internal/analysis"
 	sync "github.com/Jersey276/create-metro-planner/internal/sync"
 )
 
-// R-39 et R-40 : les places écrites en base sont celles des blocs-sièges.
-func TestSeatsAreWritten(t *testing.T) {
-	for save, want := range map[string]string{"elderland": "98", "midway": "3319"} {
-		db := imported(t, save)
-		if got := column(t, db, `SELECT SUM(seats) FROM extrait_carriage`); got[0] != want {
-			t.Errorf("%s : %s places, attendu %s", save, got[0], want)
+// R-39 et R-40 : les colonnes écrites sont celles du modèle, tel que le lecteur
+// et la déduction l'ont rempli ; les totaux eux-mêmes sont vérifiés dans
+// internal/reader/trains.
+func TestCarriageCountsAreWritten(t *testing.T) {
+	for _, save := range []string{"elderland", "midway"} {
+		w, err := sync.ExtractSave(saveDir(t, save))
+		if err != nil {
+			t.Fatalf("%s : ExtractSave : %v", save, err)
+		}
+		analysis.DeduceRoles(w)
+		var seats, passengers, slots int
+		for _, tr := range w.Trains {
+			for _, c := range tr.Carriages {
+				seats += c.Seats
+				passengers += c.PassengerSeats
+				slots += c.StorageSlots
+			}
+		}
+		want := fmt.Sprintf("%d %d %d", seats, passengers, slots)
+
+		got := column(t, imported(t, save), `SELECT SUM(seats) || ' ' || SUM(passenger_seats) || ' ' ||
+			SUM(storage_slots) FROM extrait_carriage`)
+		if !slices.Equal(got, []string{want}) {
+			t.Errorf("%s : (places, voyageurs, stockage) = %v, attendu [%s]", save, got, want)
 		}
 	}
 }
@@ -40,8 +60,7 @@ func TestMidwayRoles(t *testing.T) {
 		t.Errorf("locomotives = %v, attendu le train « Maintenance »", loco)
 	}
 
-	// Trois voitures pilotes sans blaze burner cèdent un siège au conducteur, et
-	// la locomotive garde le sien : 4 places de moins que de blocs-sièges.
+	// Moins que les blocs-sièges : les sièges de conducteur ne comptent pas.
 	if seats := column(t, db, `SELECT SUM(passenger_capacity) || ' ' || SUM(baggage_capacity) || ' ' ||
 		SUM(freight_capacity) FROM vue_carriage`); !slices.Equal(seats, []string{"3315 0 0"}) {
 		t.Errorf("capacité (voyageurs, bagages, fret) = %v, attendu [3315 0 0]", seats)
@@ -52,8 +71,7 @@ func TestMidwayRoles(t *testing.T) {
 }
 
 // R-43 : le train d'Elderland sans aucune place n'a aucune capacité ni aucun
-// rôle « voyageurs ». Son wagon vide reste sans rôle, « technique » ne se posant
-// qu'à la main.
+// rôle « voyageurs », et son wagon vide reste sans rôle.
 func TestATrainWithoutSeats(t *testing.T) {
 	db := imported(t, "elderland")
 
@@ -80,11 +98,7 @@ func TestATrainWithoutSeats(t *testing.T) {
 // R-42 : un rôle corrigé à la main survit au réimport, la déduction ne
 // l'écrase pas, et la capacité comptée suit le rôle corrigé.
 func TestAManualRoleSurvivesAReimport(t *testing.T) {
-	db := newProject(t)
-	dir := saveDir(t, "midway")
-	if _, err := sync.Import(db, dir, "test"); err != nil {
-		t.Fatalf("import initial : %v", err)
-	}
+	db := imported(t, "midway")
 	var train string
 	if err := db.SQL().QueryRow(`SELECT train_uuid FROM extrait_carriage
 		WHERE role = 'passenger' ORDER BY train_uuid, position LIMIT 1`).Scan(&train); err != nil {
@@ -95,7 +109,7 @@ func TestAManualRoleSurvivesAReimport(t *testing.T) {
 		t.Fatalf("saisie du rôle : %v", err)
 	}
 
-	if _, err := sync.Import(db, dir, "test"); err != nil {
+	if _, err := sync.Import(db, saveDir(t, "midway"), "test"); err != nil {
 		t.Fatalf("réimport : %v", err)
 	}
 
@@ -112,5 +126,31 @@ func TestAManualRoleSurvivesAReimport(t *testing.T) {
 	if mixed := column(t, db, `SELECT is_mixed FROM vue_train_capacity WHERE train_uuid = ?`,
 		train); !slices.Equal(mixed, []string{"1"}) {
 		t.Errorf("is_mixed = %v, attendu [1]", mixed)
+	}
+}
+
+// Une voiture pilote conduite à la main, corrigée en « voyageurs », garde le siège
+// du conducteur hors de sa capacité.
+func TestAManualPassengerWithControlsKeepsTheDriverSeat(t *testing.T) {
+	db := imported(t, "midway")
+	var train string
+	var position, seats, passengers int
+	if err := db.SQL().QueryRow(`SELECT train_uuid, position, seats, passenger_seats
+		FROM extrait_carriage WHERE role = 'driving_trailer' AND passenger_seats < seats
+		ORDER BY train_uuid, position LIMIT 1`).Scan(&train, &position, &seats, &passengers); err != nil {
+		t.Fatalf("choix d'une voiture pilote conduite à la main : %v", err)
+	}
+	if passengers != seats-1 {
+		t.Fatalf("passenger_seats = %d pour %d sièges, attendu %d", passengers, seats, seats-1)
+	}
+	if _, err := db.SQL().Exec(`INSERT INTO saisi_carriage_role (train_uuid, position, role)
+		VALUES (?, ?, 'passenger')`, train, position); err != nil {
+		t.Fatalf("saisie du rôle : %v", err)
+	}
+
+	got := column(t, db, `SELECT role || ' ' || passenger_capacity FROM vue_carriage
+		WHERE train_uuid = ? AND position = ?`, train, position)
+	if want := fmt.Sprintf("passenger %d", passengers); !slices.Equal(got, []string{want}) {
+		t.Errorf("wagon corrigé (rôle, voyageurs) = %v, attendu [%s]", got, want)
 	}
 }
