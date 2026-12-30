@@ -173,11 +173,9 @@ func TestElectrificationIgnoresFieldPresence(t *testing.T) {
 	}
 }
 
-// La conduite automatique se lit sur FrontConductor et BackConductor, et non
-// sur « FrontBlazeConductor »/« BackBlazeConductor » qui n'existent dans
-// aucune des deux maps. Les comptes de l'issue (35 et 35 sur Midway) sont ceux
-// des deux premiers, vérifiés le 17/12/2026.
-func TestAutoDrivenComesFromConductorFlags(t *testing.T) {
+// La conduite automatique se lit sur FrontBlazeConductor et BackBlazeConductor
+// de Entity/Contraption : ces drapeaux n'existent pas au niveau de Carriages[].
+func TestAutoDrivenComesFromBlazeConductors(t *testing.T) {
 	w := world(t, "midway")
 	auto := 0
 	for _, tr := range w.Trains {
@@ -389,10 +387,9 @@ func fingerprint(t *testing.T, root string) map[string]string {
 	return sums
 }
 
-// Les deux extrémités comptent. Relevé le 17/12/2026 sur Midway : 33 wagons
-// n'ont QUE BackConductor et 33 que FrontConductor — ne regarder qu'un côté
-// perdrait un tiers des wagons aux commandes, et avec eux la conduite
-// automatique des trains concernés.
+// Les commandes se lisent sur FrontControls et BackControls de la contraption,
+// aux deux extrémités : la plupart des rames de Midway ont leur poste avant sur
+// le premier wagon et leur poste arrière sur le dernier.
 func TestControlsAreReadFromBothEnds(t *testing.T) {
 	w := world(t, "midway")
 	withControls := 0
@@ -403,9 +400,26 @@ func TestControlsAreReadFromBothEnds(t *testing.T) {
 			}
 		}
 	}
-	// 33 à l'avant seul + 33 à l'arrière seul + 2 aux deux.
-	if withControls != 68 {
-		t.Errorf("wagons aux commandes = %d, attendu 68 : un seul côté en donnerait 35", withControls)
+	// 40 à l'avant, 38 à l'arrière, 6 aux deux.
+	if withControls != 72 {
+		t.Errorf("wagons aux commandes = %d, attendu 72", withControls)
+	}
+}
+
+// Un conducteur présent n'est pas un poste de conduite : les drapeaux de
+// Carriages[] ne donnent ni les commandes ni la conduite automatique.
+func TestCarriageConductorFlagsAreNotControls(t *testing.T) {
+	train := nbt.Compound{keyCarriages: []any{
+		nbt.Compound{"FrontConductor": int8(1), "BackConductor": int8(1)},
+		nbt.Compound{keyEntity: nbt.Compound{keyContraption: nbt.Compound{"BackControls": int8(1)}}},
+	}}
+	cars, auto := parseCarriages(train)
+	if cars[0].HasControls || auto {
+		t.Errorf("conducteur seul : commandes = %v, conduite automatique = %v, attendu false et false",
+			cars[0].HasControls, auto)
+	}
+	if !cars[1].HasControls {
+		t.Error("BackControls de la contraption n'est pas lu")
 	}
 }
 

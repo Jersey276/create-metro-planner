@@ -46,11 +46,13 @@ type Train struct {
 
 // Carriage is one carriage of a train.
 type Carriage struct {
-	Position    int
+	Position int
+	// Vide quand rien ne permet de le déduire : « technique » ne se pose qu'à la
+	// main.
 	Role        CarriageRole
 	HasControls bool
-	// Absents de la sauvegarde : ils exigent de parcourir Entity/Contraption
-	// bloc par bloc.
+	// Blocs-sièges posés, siège du conducteur compris : c'est la capacité
+	// comptée, selon le rôle, qui le retire.
 	Seats            int
 	StorageSlots     int
 	HasElectricMotor bool

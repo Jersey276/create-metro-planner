@@ -5,11 +5,18 @@
 // lignes est le travail d'analysis.DeriveLines, qui a besoin des gares et des
 // lignes de Navigator.
 //
-// # Hors périmètre : la capacité
+// # Capacité et conduite
 //
-// Les places, les emplacements de stockage et les rôles de wagon demandent de
-// parcourir Entity/Contraption bloc par bloc : la contraption n'est jamais chargée
-// ici, et ces champs restent vides jusqu'au lot 2.
+// Chaque wagon porte sa structure de blocs dans Entity/Contraption. L'extracteur
+// y compte les places, une par bloc-siège (sièges Create et banquettes Create:
+// Interiors, les blocs Copycats+ étant ignorés), et les emplacements de stockage
+// des conteneurs que Create emporte sur un train. Il y lit aussi les commandes de
+// conduite (FrontControls, BackControls) et le blaze burner conducteur
+// (FrontBlazeConductor, BackBlazeConductor), qui fait la conduite automatique du
+// train.
+//
+// Le rôle des wagons n'est pas lu ici : c'est une déduction, faite par
+// analysis.DeduceRoles à partir de ces relevés.
 //
 // Voir docs/architecture.md §2.3.
 package trains

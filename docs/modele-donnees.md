@@ -153,12 +153,12 @@ précautions tirées de l'exploration :
 - **`electric` et `pickup_type`** se déduisent du **contenu** des champs `CEE*`, jamais
   de leur présence : Electro Energetics les écrit dans les trains de Create même sur
   une map où il n'est pas utilisé (décision D-03).
-- **`seats`** se relève depuis la liste `Entity/Contraption/Seats`, que Create tient
-  déjà à jour : 3 217 places sur Midway, 98 sur Elderland. C'est une longueur de liste.
-  **`storage_slots`**, en revanche, demande de parcourir `Contraption/Blocks` pour
-  dénombrer les conteneurs. Le schéma se contente d'accueillir les deux résultats
-  (corrigé le 15/12/2026 : ce paragraphe annonçait un parcours bloc par bloc pour les
-  deux, « le travail le plus lourd du lot 2 », en ignorant la liste `Seats`).
+- **`seats`** compte les blocs-sièges de `Entity/Contraption/Blocks` — sièges Create et
+  banquettes Create: Interiors, siège du conducteur compris — et **`storage_slots`** les
+  emplacements des conteneurs embarqués (D-84 et D-85 du lot 2). La liste
+  `Contraption/Seats` n'est pas retenue : elle est vide sur certaines rames.
+- **`has_controls`** se lit sur `FrontControls` / `BackControls` de la contraption, et
+  **`auto_driven`** sur `FrontBlazeConductor` / `BackBlazeConductor` (D-86 du lot 2).
 
 Le **rôle** d'un wagon est déduit dans `extrait_carriage.role` et corrigé dans
 `saisi_carriage_role`. La vue `vue_carriage` applique la priorité, pour qu'aucun
@@ -251,12 +251,13 @@ d'un fichier.
 
 ## 6. Vues de confort
 
-Deux vues seulement, là où la règle serait sinon réécrite par chaque appelant :
+Trois vues seulement, là où la règle serait sinon réécrite par chaque appelant :
 
 | Vue | Ce qu'elle résout |
 | --- | --- |
 | `vue_line` | Nom saisi, sinon nom technique, et **`name_is_missing`** pour que l'interface montre qu'une ligne déduite n'a pas de nom (E-04). Plus le nombre d'arrêts, points de passage exclus. |
-| `vue_carriage` | Rôle effectif : la correction manuelle prime, avec `role_is_manual` pour l'afficher. |
+| `vue_carriage` | Rôle effectif : la correction manuelle prime, avec `role_is_manual` pour l'afficher. Et la capacité comptée selon ce rôle effectif : voyageurs, bagages, fret (D-87 du lot 2). |
+| `vue_train_capacity` | Capacité d'un train, somme de ses wagons, et **`is_mixed`** : voyageurs et fret dans le même train (D-87 du lot 2). |
 
 ---
 

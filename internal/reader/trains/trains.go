@@ -2,7 +2,6 @@ package trains
 
 import (
 	"fmt"
-	"slices"
 
 	"github.com/Jersey276/create-metro-planner/internal/model"
 	"github.com/Jersey276/create-metro-planner/internal/nbt"
@@ -12,8 +11,10 @@ import (
 // Les clés de la section Trains de create_tracks.dat. Les regrouper ici évite
 // qu'une chaîne nue se disperse dans le code.
 const (
-	keyTrains    = "Trains"
-	keyCarriages = "Carriages"
+	keyTrains      = "Trains"
+	keyCarriages   = "Carriages"
+	keyEntity      = "Entity"
+	keyContraption = "Contraption"
 
 	// Les champs d'Electro Energetics existent même sur une map qui n'utilise
 	// pas le mod : c'est leur contenu qui tranche.
@@ -87,7 +88,7 @@ func parse(root nbt.Compound, dst *model.World) error {
 
 // parseTrain builds one train and its carriages.
 func parseTrain(t nbt.Compound, uuid string) model.Train {
-	carriages := parseCarriages(t)
+	carriages, autoDriven := parseCarriages(t)
 	gaps := carriageGaps(t)
 	pickup, hasPickup := pickupType(t)
 	return model.Train{
@@ -100,9 +101,7 @@ func parseTrain(t nbt.Compound, uuid string) model.Train {
 		DoubleEnded: nbt.GetBoolOr(t, false, "DoubleEnded"),
 		IsHandcar:   nbt.GetBoolOr(t, false, "IsHandcar"),
 		Carriages:   carriages,
-		AutoDriven: slices.ContainsFunc(carriages, func(c model.Carriage) bool {
-			return c.HasControls
-		}),
+		AutoDriven:  autoDriven,
 		// L'espacement est celui ENTRE les wagons ; la longueur y ajoute leurs
 		// empattements, lus d'une autre source — d'où les deux arguments.
 		CarriageSpacing: averageSpacing(gaps),

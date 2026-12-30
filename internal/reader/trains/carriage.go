@@ -8,11 +8,12 @@ import (
 	"github.com/Jersey276/create-metro-planner/internal/nbt"
 )
 
-// parseCarriages reads the carriages of one train, in order.
+// parseCarriages reads the carriages of one train, in order, and whether a blaze
+// burner drives any of them.
 //
 // L'ordre de la liste EST le rang dans le train : rien dans le NBT ne le porte
 // séparément.
-func parseCarriages(t nbt.Compound) []model.Carriage {
+func parseCarriages(t nbt.Compound) (carriages []model.Carriage, autoDriven bool) {
 	entries := nbt.ListOrEmpty(t, keyCarriages)
 	out := make([]model.Carriage, 0, len(entries))
 	for _, cv := range entries {
@@ -21,22 +22,31 @@ func parseCarriages(t nbt.Compound) []model.Carriage {
 			// Sauté et non fatal : le train reste exploitable amputé d'un wagon.
 			continue
 		}
+		contraption, _ := nbt.GetCompound(c, keyEntity, keyContraption)
+		seats, slots := countContents(contraption)
+		autoDriven = autoDriven || eitherEnd(contraption, "BlazeConductor")
 		out = append(out, model.Carriage{
 			// Rang pris sur la longueur courante : un wagon sauté laisserait
 			// sinon un trou, que la clé primaire n'attend pas.
 			Position:         len(out),
-			HasControls:      hasControls(c),
+			HasControls:      eitherEnd(contraption, "Controls"),
+			Seats:            seats,
+			StorageSlots:     slots,
 			HasElectricMotor: nbt.GetBoolOr(c, false, keyMotor),
 			Wheelbase:        float64(nbt.GetIntOr(c, 0, "Spacing")),
 		})
 	}
-	return out
+	return out, autoDriven
 }
 
-// hasControls reports whether a carriage has driving controls on either end.
-func hasControls(c nbt.Compound) bool {
-	return nbt.GetBoolOr(c, false, "FrontConductor") ||
-		nbt.GetBoolOr(c, false, "BackConductor")
+// eitherEnd reports whether a contraption flag is set at its front or its back.
+//
+// Les drapeaux de Carriages[] (FrontConductor…) disent qu'un conducteur est
+// présent, pas qu'il y a un poste de conduite : seuls ceux de la contraption
+// distinguent les commandes du blaze burner conducteur.
+func eitherEnd(contraption nbt.Compound, flag string) bool {
+	return nbt.GetBoolOr(contraption, false, "Front"+flag) ||
+		nbt.GetBoolOr(contraption, false, "Back"+flag)
 }
 
 // carriageGaps reads the distance between each pair of consecutive carriages.

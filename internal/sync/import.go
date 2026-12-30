@@ -56,6 +56,7 @@ func Import(db *store.DB, savePath, toolVersion string) (*Result, error) {
 		}
 	}
 	analysis.DeriveLines(w)
+	analysis.DeduceRoles(w)
 	if err := rebuildExtracted(tx, w); err != nil {
 		return nil, err
 	}

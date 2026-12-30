@@ -447,6 +447,10 @@ banquettes Interiors si on veut la détailler.
 > *Corrigé le 15/12/2026 : ce paragraphe annonçait un parcours bloc par bloc comme « le
 > travail le plus lourd du lot 2 », en ignorant la liste `Seats`.*
 
+> *Complété le 30/12/2026 (F3 du lot 2)* : la liste `Seats` n'est pas fiable — elle est
+> vide sur un train entier de Midway, qui porte pourtant 102 banquettes. Les places se
+> comptent sur les blocs-sièges (D-84) ; voir §11.13.
+
 ### Champs ajoutés par Electro Energetics
 
 Electro Energetics n'écrit pas seulement son propre fichier : il **ajoute des champs
@@ -737,12 +741,18 @@ Relevé les 16 et 17/12/2026 sur les deux maps :
 | --- | --- |
 | `GraphId` | `Graph` |
 | `FrontControls` / `BackControls` | `FrontConductor` / `BackConductor` |
-| `FrontBlazeConductor` / `BackBlazeConductor` | n'existent dans aucune des deux maps |
+| `FrontBlazeConductor` / `BackBlazeConductor` | ~~n'existent dans aucune des deux maps~~ : ils existent dans `Entity/Contraption`, pas dans `Carriages[]` (corrigé le 30/12/2026, §11.13) |
 | `CEE*` (Electro Energetics) | `electroenergetics` |
 
 Les comptes que l'issue #8 attribuait à `FrontBlazeConductor` (35 et 35 sur
 Midway) sont en fait ceux de `FrontConductor` et `BackConductor`, pour 68 wagons
 ayant au moins un côté armé.
+
+> *Corrigé le 30/12/2026 (F3 du lot 2)* : `FrontControls` / `BackControls` existent bien,
+> dans `Entity/Contraption`, et ne disent pas la même chose que `FrontConductor` /
+> `BackConductor` de `Carriages[]`. Ces derniers coïncident wagon par wagon avec
+> `FrontBlazeConductor` / `BackBlazeConductor` de la contraption : ils signalent le blaze
+> burner conducteur, pas les commandes. Voir §11.13.
 
 ### 11.5 Signaux
 
@@ -838,9 +848,9 @@ Points structurants :
 
 ### 11.11 Wagons et contraptions
 
-Les places, emplacements de stockage et rôles de wagon demandent de parcourir
-`Entity/Contraption` bloc par bloc — 55 037 blocs sur Midway. C'est pourquoi la
-contraption n'est jamais chargée par l'extracteur de trains.
+Les places et emplacements de stockage demandent de parcourir `Entity/Contraption`
+bloc par bloc — 55 037 blocs sur Midway. Depuis F3 du lot 2, l'extracteur de trains
+le fait, palette qualifiée une fois par wagon (§11.13).
 
 Électrification, relevé du 17/12/2026 sur Midway : 29 trains ont un moteur et 28
 ont aussi un capteur de courant ; les 2 qui n'ont qu'un moteur restent
@@ -909,3 +919,44 @@ pour les deux lignes de tram.
 « F - Horacio Mall » 5, « F - C.C. Hospital » 4, « Green Line - Eng » 4,
 « Green Line - Park C » 2 ; 80 arrêts au total. Les deux F comptent chacune leur
 gare de départ, revendiquée par `IncludePreviousStation`.
+
+### 11.13 Capacité et conduite des wagons (lot 2, F3)
+
+Relevé le 30/12/2026 sur l'extrait figé, au démarrage de F3.
+
+| Mesure | Elderland | Midway |
+| --- | --- | --- |
+| Wagons | 8 | 207 |
+| Sièges `create:*_seat` | 98 | 1 619 |
+| Banquettes `interiors:*_floor_chair` | 0 | 1 700 (dont 102 `brown_floor_chair`) |
+| **Places retenues (blocs-sièges, D-84)** | **98** | **3 319** |
+| Total des listes `Contraption/Seats` | 98 | 3 217 |
+| Conteneurs | 0 | 1 coffre et 1 tonneau, sur « Maintenance » : 54 emplacements |
+| `FrontControls` / `BackControls` à 1 | 5 / 4 | 40 / 38, soit **72 wagons** |
+| `FrontBlazeConductor` / `BackBlazeConductor` à 1 | 2 / 2 | 35 / 35 |
+| Trains conduits par blaze burner | 2 sur 3 | 35 sur 38 |
+| Blocs `create:controls` dans les contraptions | 13 | 78 |
+
+**L'écart de 102 places est un seul train.** Les six wagons d'une rame de Midway
+garnie de banquettes `brown_floor_chair` (15, 18, 18, 18, 18, 15) ont une liste `Seats`
+vide. Sur les 201 autres wagons, la liste et les blocs coïncident exactement.
+
+**Drapeaux de conducteur.** Sur les deux maps, `FrontConductor` / `BackConductor` de
+`Carriages[]` valent wagon par wagon `FrontBlazeConductor` / `BackBlazeConductor` de la
+contraption. Les trains sans blaze burner sont « Maintenance », « Old Line A » et un
+autorail d'un wagon, tous trois sur Midway.
+
+**Étiquettes des mods**, lues dans les archives installées : `create:seats` compte les
+16 `create:*_seat` de Create 6.0.10 ; Create: Interiors 0.6.1 y ajoute ses 16
+`*_chair`, ses 16 `*_floor_chair`, `kelp_chair`, `kelp_floor_chair` et `kelp_seat`.
+Les stockages montés de Create 6 sont `minecraft:chest` et `trapped_chest`
+(`chest_mounted_storage`), `barrel` et les boîtes de Shulker (`simple_mounted_storage`),
+plus le coffre-fort, les boîtes à outils, présentoirs, distributeurs et réservoirs qui
+ont chacun leur type.
+
+**Rôles déduits sur Midway** (D-87) : 71 voitures pilotes, 135 voitures de voyageurs,
+1 locomotive (« Maintenance », un siège qui est celui du conducteur), aucun fourgon ni
+wagon de fret. Capacité voyageurs comptée : 3 315 places, soit les 3 319 blocs-sièges
+moins les sièges de conducteur de trois voitures pilotes conduites à la main et de la
+locomotive. Sur Elderland, un train n'a aucune place : sa locomotive et un wagon vide,
+resté sans rôle.
