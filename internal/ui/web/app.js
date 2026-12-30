@@ -341,9 +341,13 @@ function itemText(i) {
 }
 
 let reassigning = null;
+// asked numérote les requêtes de la boîte : une réponse arrivée après une
+// requête plus récente (autre conflit, autre cible) est ignorée, erreur comprise.
+let asked = 0;
 
 async function openReassign(k) {
   reassigning = k;
+  const ticket = ++asked;
   const sel = $("cible");
   const out = $("rattacher-apercu");
   const [un] = types[k.type] || [k.type];
@@ -358,9 +362,10 @@ async function openReassign(k) {
   try {
     cands = await api(`/api/conflicts/${k.id}/candidates`);
   } catch (err) {
-    out.replaceChildren(h("p", { class: "erreur" }, err.message));
+    if (ticket === asked) out.replaceChildren(h("p", { class: "erreur" }, err.message));
     return;
   }
+  if (ticket !== asked) return;
   if (cands.length === 0) {
     out.replaceChildren(h("p", { class: "discret" }, `Aucun${fem} autre ${un} dans la sauvegarde.`));
     return;
@@ -383,6 +388,7 @@ async function preview() {
   const target = $("cible").value;
   const out = $("rattacher-apercu");
   const apply = $("rattacher-confirmer");
+  const ticket = ++asked;
   apply.disabled = true;
   if (!target) {
     out.replaceChildren();
@@ -393,10 +399,10 @@ async function preview() {
   try {
     tr = await api(`/api/conflicts/${reassigning.id}/preview`, { target });
   } catch (err) {
-    out.replaceChildren(h("p", { class: "erreur" }, err.message));
+    if (ticket === asked) out.replaceChildren(h("p", { class: "erreur" }, err.message));
     return;
   }
-  if ($("cible").value !== target) return;
+  if (ticket !== asked) return;
   out.replaceChildren(h("div", {},
     h("h3", {}, "Reporté sur la cible"),
     tr.moved.length > 0
