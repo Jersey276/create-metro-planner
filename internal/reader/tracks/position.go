@@ -38,7 +38,7 @@ func edgePos(p nbt.Compound) model.Position {
 			continue
 		}
 		if pos, ok := intArrayPos(c, "D", "Pos"); ok {
-			return toBlocks(pos)
+			return pos.Blocks()
 		}
 	}
 	return model.Position{}
@@ -80,21 +80,6 @@ func nodePos(node nbt.Compound) (model.Position, bool) {
 		return model.Position{}, false
 	}
 	return intArrayPos(loc, "D", "Pos")
-}
-
-// toBlocks converts half-block coordinates to block coordinates.
-//
-// S'applique aux positions du graphe (Location et Edge), jamais à
-// BlockEntityPos, déjà en blocs : la convertir diviserait par deux une position
-// correcte. La division entière perd le demi-bloc, ce qui est assumé pour une
-// position de bloc.
-func toBlocks(p model.Position) model.Position {
-	return model.Position{
-		X:            p.X / halfBlocksPerBlock,
-		Y:            p.Y / halfBlocksPerBlock,
-		Z:            p.Z / halfBlocksPerBlock,
-		DimensionIdx: p.DimensionIdx,
-	}
 }
 
 // intArrayPos reads a TAG_Int_Array position plus its dimension index.
@@ -153,12 +138,6 @@ func signalGroup(conn nbt.Compound) string {
 	return ""
 }
 
-// halfBlocksPerBlock is the unit TrackNodeLocation stores its coordinates in.
-//
-// Create range les positions de nœuds en demi-blocs (TrackNodeLocation.java).
-// Sans cette conversion, toute longueur sort au double.
-const halfBlocksPerBlock = 2
-
 // distance is the straight-line length of a track section, in blocks.
 //
 // Approximation : les voies de Create sont courbes, et EdgeData porte les
@@ -168,7 +147,7 @@ func distance(a, b model.Position) float64 {
 	dx := float64(a.X - b.X)
 	dy := float64(a.Y - b.Y)
 	dz := float64(a.Z - b.Z)
-	return math.Sqrt(dx*dx+dy*dy+dz*dz) / halfBlocksPerBlock
+	return math.Sqrt(dx*dx+dy*dy+dz*dz) / model.HalfBlocksPerBlock
 }
 
 // edgeKey identifies a track section regardless of the direction it was read in.

@@ -175,3 +175,18 @@ func TestEveryPreservedCascadeIsStashed(t *testing.T) {
 		}
 	}
 }
+
+func rebuild(t *testing.T, db *store.DB, w *model.World) {
+	t.Helper()
+	tx, err := db.SQL().Begin()
+	if err != nil {
+		t.Fatalf("Begin : %v", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := sync.RebuildExtracted(tx, w); err != nil {
+		t.Fatalf("RebuildExtracted : %v", err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatalf("Commit : %v", err)
+	}
+}

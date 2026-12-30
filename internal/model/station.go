@@ -43,7 +43,7 @@ type Station struct {
 // Le bloc de gare peut être posé à plusieurs blocs de la voie qu'il vise : seul
 // le tronçon dit où le train s'arrête.
 type TrackLocation struct {
-	From, To Position // extrémités du tronçon, en demi-blocs comme TrackEdge.FromNode
+	From, To Position // extrémités du tronçon, en demi-blocs comme TrackEdge
 	Offset   float64  // distance depuis From, le long du tronçon
 }
 

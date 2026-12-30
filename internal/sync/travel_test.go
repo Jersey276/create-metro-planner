@@ -99,18 +99,7 @@ func TestAStationNotFoundIsStoredWithItsDestination(t *testing.T) {
 	}}}}
 	analysis.DeriveLines(w)
 	analysis.FindInconsistencies(w)
-
-	tx, err := db.SQL().Begin()
-	if err != nil {
-		t.Fatalf("Begin : %v", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err := sync.RebuildExtracted(tx, w); err != nil {
-		t.Fatalf("RebuildExtracted : %v", err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatalf("Commit : %v", err)
-	}
+	rebuild(t, db, w)
 
 	stops := column(t, db, `SELECT destination || '/' || coalesce(station_uuid, '-') FROM extrait_line_stop`)
 	if !slices.Equal(stops, []string{"Gare fantôme/-"}) {
@@ -150,4 +139,44 @@ func TestASkippedNavigatorKeepsJudgingOnTheStoredTimes(t *testing.T) {
 	if !slices.Equal(got, []string{"Line A"}) {
 		t.Errorf("lignes non mesurées après un réimport sans Navigator : %v, attendu Line A", got)
 	}
+}
+
+// Navigator sauté, les incohérences se jugent sur les groupes restés en base,
+// comme sur ceux qu'il aurait relus.
+func TestASkippedNavigatorKeepsTheStoredGroups(t *testing.T) {
+	dir := copyFullSave(t, "midway")
+	db := newProject(t)
+	first, err := sync.Import(db, dir, "test")
+	if err != nil {
+		t.Fatalf("premier import : %v", err)
+	}
+	for _, f := range navigatorFiles {
+		if err := os.Remove(filepath.Join(dir, "data", f)); err != nil {
+			t.Fatalf("retrait de %s : %v", f, err)
+		}
+	}
+	again, err := sync.Import(db, dir, "test")
+	if err != nil {
+		t.Fatalf("réimport sans Navigator : %v", err)
+	}
+	if len(first.World.Groups) == 0 {
+		t.Fatal("aucun groupe au premier import : le test ne prouve rien")
+	}
+	if got, want := groupKeys(again.World.Groups), groupKeys(first.World.Groups); !slices.Equal(got, want) {
+		t.Errorf("groupes relus = %v, attendu ceux du premier import %v", got, want)
+	}
+}
+
+func groupKeys(groups []model.StationGroup) []string {
+	var out []string
+	for _, g := range groups {
+		for _, m := range g.Members {
+			out = append(out, g.UUID+"/"+g.Name+"/"+m.StationUUID+"/"+m.StationName+"/"+m.PlatformLabel)
+		}
+		if len(g.Members) == 0 {
+			out = append(out, g.UUID+"/"+g.Name)
+		}
+	}
+	slices.Sort(out)
+	return out
 }

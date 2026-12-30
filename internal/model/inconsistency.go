@@ -4,9 +4,6 @@ package model
 type InconsistencyKind string
 
 const (
-	// Aucune gare ne porte ce nom. Des quais homonymes que le graphe ne
-	// départage pas laissent aussi l'arrêt sans gare, mais ce n'en est pas une :
-	// Create choisit en jeu le quai libre.
 	KindStationNotFound InconsistencyKind = "station_not_found"
 	// La destination est le nom d'un groupe de gares, pas d'un quai.
 	KindDestinationIsGroup InconsistencyKind = "destination_is_group"

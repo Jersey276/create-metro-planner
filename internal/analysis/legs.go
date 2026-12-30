@@ -71,9 +71,9 @@ var minTurnCos = math.Cos(112.5 * math.Pi / 180)
 
 // network is the track graph as directed arcs, both ways along every edge.
 type network struct {
-	arcs    []arc
-	out     map[model.Position][]int
-	lengths map[[2]model.Position]float64
+	arcs  []arc
+	out   map[model.Position][]int
+	index map[[2]model.Position]int
 }
 
 type arc struct {
@@ -83,20 +83,20 @@ type arc struct {
 
 func newNetwork(edges []model.TrackEdge) *network {
 	n := &network{
-		out:     map[model.Position][]int{},
-		lengths: make(map[[2]model.Position]float64, len(edges)),
+		out:   map[model.Position][]int{},
+		index: make(map[[2]model.Position]int, 2*len(edges)),
 	}
 	for _, e := range edges {
-		n.lengths[[2]model.Position{e.FromNode, e.ToNode}] = e.Length
-		n.lengths[[2]model.Position{e.ToNode, e.FromNode}] = e.Length
-		n.add(arc{e.FromNode, e.ToNode, e.Length})
-		n.add(arc{e.ToNode, e.FromNode, e.Length})
+		n.add(arc{e.From, e.To, e.Length})
+		n.add(arc{e.To, e.From, e.Length})
 	}
 	return n
 }
 
 func (n *network) add(a arc) {
-	n.out[a.from] = append(n.out[a.from], len(n.arcs))
+	i := len(n.arcs)
+	n.out[a.from] = append(n.out[a.from], i)
+	n.index[[2]model.Position{a.from, a.to}] = i
 	n.arcs = append(n.arcs, a)
 }
 
@@ -106,16 +106,20 @@ func (n *network) add(a arc) {
 // connu, ce qui fait de la longueur un minorant quand il devrait faire demi-tour
 // par une boucle.
 func (n *network) distance(src, dst model.TrackLocation) (float64, bool) {
-	srcLen, ok := n.lengths[[2]model.Position{src.From, src.To}]
+	fwd, ok := n.index[[2]model.Position{src.From, src.To}]
 	if !ok {
 		return 0, false
 	}
-	dstLen, ok := n.lengths[[2]model.Position{dst.From, dst.To}]
+	back := n.index[[2]model.Position{src.To, src.From}]
+	d, ok := n.index[[2]model.Position{dst.From, dst.To}]
 	if !ok {
 		return 0, false
 	}
-	p := clamp(src.Offset, srcLen)
-	q := clamp(dst.Offset, dstLen)
+	srcLen, dstLen := n.arcs[fwd].length, n.arcs[d].length
+	// Create mesure le décalage le long de la courbe, plus longue que la corde
+	// dont on connaît la longueur.
+	p := max(0, min(src.Offset, srcLen))
+	q := max(0, min(dst.Offset, dstLen))
 	switch {
 	case src.From == dst.From && src.To == dst.To:
 		return math.Abs(p - q), true
@@ -126,16 +130,10 @@ func (n *network) distance(src, dst model.TrackLocation) (float64, bool) {
 	// Une entrée vaut un arc parcouru jusqu'à son extrémité, ou l'arrivée (-1).
 	best := map[int]float64{}
 	pq := &queue{}
-	start := func(from, to model.Position, cost float64) {
-		for _, i := range n.out[from] {
-			if n.arcs[i].to == to {
-				best[i] = cost
-				heap.Push(pq, entry{cost, i})
-			}
-		}
+	for _, e := range []entry{{srcLen - p, fwd}, {p, back}} {
+		best[e.arc] = e.cost
+		heap.Push(pq, e)
 	}
-	start(src.From, src.To, srcLen-p)
-	start(src.To, src.From, p)
 
 	for pq.Len() > 0 {
 		cur := heap.Pop(pq).(entry)
@@ -178,12 +176,6 @@ func smooth(a, b arc) bool {
 		return true
 	}
 	return (ax*bx+ay*by+az*bz)/(na*nb) >= minTurnCos
-}
-
-// clamp keeps an offset on its edge: Create le mesure le long de la courbe, plus
-// longue que la corde dont on connaît la longueur.
-func clamp(offset, length float64) float64 {
-	return math.Max(0, math.Min(offset, length))
 }
 
 type entry struct {

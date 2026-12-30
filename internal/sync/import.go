@@ -57,6 +57,9 @@ func Import(db *store.DB, savePath, toolVersion string) (*Result, error) {
 		if err := loadPreviousMeasured(tx, w); err != nil {
 			return nil, err
 		}
+		if err := loadPreviousGroups(tx, w); err != nil {
+			return nil, err
+		}
 	}
 	analysis.DeriveLines(w)
 	analysis.LegLengths(w)
@@ -210,6 +213,37 @@ func loadPreviousLines(tx *sql.Tx, w *model.World) error {
 		})
 	}
 	return nil
+}
+
+// loadPreviousGroups puts back into w the station groups Navigator gave at the last import.
+//
+// Sans eux, une destination qui nomme un groupe passerait pour une gare introuvable.
+func loadPreviousGroups(tx *sql.Tx, w *model.World) error {
+	rows, err := tx.Query(`SELECT g.uuid, g.name, m.station_uuid, m.station_name, m.platform_label
+	                         FROM extrait_station_group g
+	                         LEFT JOIN extrait_station_group_member m ON m.group_uuid = g.uuid
+	                        ORDER BY g.uuid, m.station_name`)
+	if err != nil {
+		return fmt.Errorf("relecture des groupes de gares : %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var uuid, name string
+		var station, stationName, label sql.NullString
+		if err := rows.Scan(&uuid, &name, &station, &stationName, &label); err != nil {
+			return fmt.Errorf("relecture des groupes de gares : %w", err)
+		}
+		if n := len(w.Groups); n == 0 || w.Groups[n-1].UUID != uuid {
+			w.Groups = append(w.Groups, model.StationGroup{UUID: uuid, Name: name})
+		}
+		if stationName.Valid {
+			g := &w.Groups[len(w.Groups)-1]
+			g.Members = append(g.Members, model.StationGroupMember{
+				StationUUID: station.String, StationName: stationName.String, PlatformLabel: label.String,
+			})
+		}
+	}
+	return rows.Err()
 }
 
 // loadPreviousMeasured puts back into w the times Navigator gave at the last import.

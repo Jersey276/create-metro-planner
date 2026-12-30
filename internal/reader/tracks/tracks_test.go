@@ -796,8 +796,8 @@ func TestEveryStationSitsOnAKnownEdge(t *testing.T) {
 		n := network(t, name)
 		edges := map[[2]model.Position]bool{}
 		for _, e := range n.Edges {
-			edges[[2]model.Position{e.FromNode, e.ToNode}] = true
-			edges[[2]model.Position{e.ToNode, e.FromNode}] = true
+			edges[[2]model.Position{e.From, e.To}] = true
+			edges[[2]model.Position{e.To, e.From}] = true
 		}
 		for _, s := range n.Stations {
 			if s.Track == nil {

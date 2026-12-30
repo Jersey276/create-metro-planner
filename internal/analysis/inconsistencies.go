@@ -44,11 +44,7 @@ func destinationIssues(w *model.World) []model.Inconsistency {
 			if groups[s.Destination] {
 				kind = model.KindDestinationIsGroup
 			}
-			out = append(out, model.Inconsistency{
-				Kind: kind, Severity: model.SeverityWarning,
-				EntityType: "line", EntityUUID: l.UUID,
-				ScheduleIndex: entryIndex(s.ScheduleIndex), Detail: s.Destination,
-			})
+			out = append(out, issue(kind, model.SeverityWarning, "line", l.UUID, new(s.ScheduleIndex), s.Destination))
 		}
 	}
 	return out
@@ -87,10 +83,7 @@ func scheduleIssues(w *model.World) []model.Inconsistency {
 			continue
 		}
 		train := func(kind model.InconsistencyKind, sev model.Severity, at *int, detail string) {
-			out = append(out, model.Inconsistency{
-				Kind: kind, Severity: sev, EntityType: "train", EntityUUID: t.UUID,
-				ScheduleIndex: at, Detail: detail,
-			})
+			out = append(out, issue(kind, sev, "train", t.UUID, at, detail))
 		}
 		if !t.Schedule.Cyclic {
 			if stops := stopEntries(t.Schedule.Entries); len(stops) > 0 {
@@ -100,10 +93,10 @@ func scheduleIssues(w *model.World) []model.Inconsistency {
 		}
 		for _, e := range t.Schedule.Entries {
 			if e.Anomaly != "" {
-				train(model.KindScheduleAnomaly, model.SeverityWarning, entryIndex(e.Index), e.Anomaly)
+				train(model.KindScheduleAnomaly, model.SeverityWarning, new(e.Index), e.Anomaly)
 			}
 			if e.Kind == model.EntrySection && e.LineUUID == "" {
-				train(model.KindSectionWithoutLine, model.SeverityInfo, entryIndex(e.Index), "")
+				train(model.KindSectionWithoutLine, model.SeverityInfo, new(e.Index), "")
 			}
 		}
 		for _, l := range t.LineUUIDs {
@@ -142,18 +135,12 @@ func attachmentIssues(w *model.World) []model.Inconsistency {
 			served[l] = true
 		}
 		if len(t.LineUUIDs) == 0 {
-			out = append(out, model.Inconsistency{
-				Kind: model.KindTrainWithoutLine, Severity: model.SeverityInfo,
-				EntityType: "train", EntityUUID: t.UUID, Detail: t.Name,
-			})
+			out = append(out, issue(model.KindTrainWithoutLine, model.SeverityInfo, "train", t.UUID, nil, t.Name))
 		}
 	}
 	for _, l := range w.Lines {
 		if l.Status == model.StatusActive && !served[l.UUID] {
-			out = append(out, model.Inconsistency{
-				Kind: model.KindLineWithoutTrain, Severity: model.SeverityInfo,
-				EntityType: "line", EntityUUID: l.UUID, Detail: l.RawName,
-			})
+			out = append(out, issue(model.KindLineWithoutTrain, model.SeverityInfo, "line", l.UUID, nil, l.RawName))
 		}
 	}
 	return out
@@ -164,15 +151,11 @@ func attachmentIssues(w *model.World) []model.Inconsistency {
 // Tant que Navigator n'a chronométré aucun trajet dans la sauvegarde, entrées à
 // -1 comprises, chaque ligne serait signalée sans rien apprendre au joueur.
 func unmeasuredIssues(w *model.World) []model.Inconsistency {
-	timed := map[string]map[int]bool{}
+	timed := map[timedLeg]bool{}
 	for _, m := range w.Measured {
-		if m.LegTicks == nil {
-			continue
+		if m.LegTicks != nil {
+			timed[timedLeg{m.TrainUUID, m.ScheduleIndex}] = true
 		}
-		if timed[m.TrainUUID] == nil {
-			timed[m.TrainUUID] = map[int]bool{}
-		}
-		timed[m.TrainUUID][m.ScheduleIndex] = true
 	}
 	if len(timed) == 0 {
 		return nil
@@ -189,18 +172,20 @@ func unmeasuredIssues(w *model.World) []model.Inconsistency {
 		if len(trains[l.UUID]) == 0 || lineIsTimed(l, trains[l.UUID], timed) {
 			continue
 		}
-		out = append(out, model.Inconsistency{
-			Kind: model.KindLineUnmeasured, Severity: model.SeverityInfo,
-			EntityType: "line", EntityUUID: l.UUID, Detail: l.RawName,
-		})
+		out = append(out, issue(model.KindLineUnmeasured, model.SeverityInfo, "line", l.UUID, nil, l.RawName))
 	}
 	return out
 }
 
-func lineIsTimed(l model.Line, trains []string, timed map[string]map[int]bool) bool {
+type timedLeg struct {
+	train string
+	index int
+}
+
+func lineIsTimed(l model.Line, trains []string, timed map[timedLeg]bool) bool {
 	for _, t := range trains {
 		for _, s := range l.Stops {
-			if timed[t][s.ScheduleIndex] {
+			if timed[timedLeg{t, s.ScheduleIndex}] {
 				return true
 			}
 		}
@@ -208,4 +193,9 @@ func lineIsTimed(l model.Line, trains []string, timed map[string]map[int]bool) b
 	return false
 }
 
-func entryIndex(i int) *int { return &i }
+func issue(kind model.InconsistencyKind, sev model.Severity, entityType, uuid string, at *int, detail string) model.Inconsistency {
+	return model.Inconsistency{
+		Kind: kind, Severity: sev, EntityType: entityType, EntityUUID: uuid,
+		ScheduleIndex: at, Detail: detail,
+	}
+}

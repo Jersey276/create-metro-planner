@@ -247,7 +247,7 @@ CREATE TABLE extrait_line_stop (
     dwell_ticks     INTEGER,
     schedule_index  INTEGER,
     -- Longueur de voie, en blocs, depuis l'entrée précédente de l'horaire :
-    -- base de l'estimation de repli. NULL quand le parcours n'a pu être établi.
+    -- base de l'estimation de repli.
     -- Mesurée sur les cordes des tronçons, elle minore les courbes.
     leg_length      REAL,
     PRIMARY KEY (line_uuid, seq)
@@ -590,31 +590,33 @@ LEFT JOIN saisi_carriage_role r
 -- en ticks (20 par seconde) ; elle ignore accélérations et arrêts aux signaux.
 -- leg_source dit laquelle des deux fait foi : la mesure d'abord.
 CREATE VIEW vue_travel_time AS
-SELECT
-    tl.train_uuid,
-    s.line_uuid,
-    s.seq,
-    s.schedule_index,
-    s.destination,
-    s.is_waypoint,
-    s.dwell_ticks                                        AS scheduled_dwell_ticks,
-    m.dwell_ticks                                        AS measured_dwell_ticks,
-    m.leg_ticks                                          AS measured_leg_ticks,
-    s.leg_length,
-    sp.max_speed,
-    CAST(round(s.leg_length * 20 / sp.max_speed) AS INTEGER) AS estimated_leg_ticks,
-    COALESCE(m.leg_ticks,
-             CAST(round(s.leg_length * 20 / sp.max_speed) AS INTEGER)) AS leg_ticks,
+SELECT *,
+    COALESCE(measured_leg_ticks, estimated_leg_ticks) AS leg_ticks,
     CASE
-        WHEN m.leg_ticks IS NOT NULL                          THEN 'measured'
-        WHEN s.leg_length IS NOT NULL AND sp.max_speed IS NOT NULL THEN 'estimated'
+        WHEN measured_leg_ticks IS NOT NULL  THEN 'measured'
+        WHEN estimated_leg_ticks IS NOT NULL THEN 'estimated'
         ELSE 'not_estimable'
-    END                                                  AS leg_source
-FROM extrait_train_line tl
-JOIN extrait_line_stop s       ON s.line_uuid = tl.line_uuid
-LEFT JOIN extrait_measured_time m
-       ON m.train_uuid = tl.train_uuid AND m.schedule_index = s.schedule_index
-LEFT JOIN saisi_train_speed sp ON sp.train_uuid = tl.train_uuid;
+    END AS leg_source
+FROM (
+    SELECT
+        tl.train_uuid,
+        s.line_uuid,
+        s.seq,
+        s.schedule_index,
+        s.destination,
+        s.is_waypoint,
+        s.dwell_ticks AS scheduled_dwell_ticks,
+        m.dwell_ticks AS measured_dwell_ticks,
+        m.leg_ticks   AS measured_leg_ticks,
+        s.leg_length,
+        sp.max_speed,
+        CAST(round(s.leg_length * 20 / sp.max_speed) AS INTEGER) AS estimated_leg_ticks
+    FROM extrait_train_line tl
+    JOIN extrait_line_stop s       ON s.line_uuid = tl.line_uuid
+    LEFT JOIN extrait_measured_time m
+           ON m.train_uuid = tl.train_uuid AND m.schedule_index = s.schedule_index
+    LEFT JOIN saisi_train_speed sp ON sp.train_uuid = tl.train_uuid
+);
 
 -- ---------------------------------------------------------------------------
 -- Export et réimport des données saisies (décision D-04)

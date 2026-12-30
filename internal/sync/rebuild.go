@@ -214,11 +214,12 @@ func fillEdges(tx *sql.Tx, w *model.World) error {
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		len(w.Edges), func(i int) []any {
 			e := w.Edges[i]
+			from, to := e.From.Blocks(), e.To.Blocks()
 			return []any{
 				e.GraphUUID,
-				e.From.X, e.From.Y, e.From.Z,
-				e.To.X, e.To.Y, e.To.Z,
-				e.From.DimensionIdx,
+				from.X, from.Y, from.Z,
+				to.X, to.Y, to.Z,
+				from.DimensionIdx,
 				nullString(e.Material), nullFloat(e.Length), nullString(e.SignalGroup),
 				e.Electrified, nullString(string(e.PowerSystem)),
 			}
