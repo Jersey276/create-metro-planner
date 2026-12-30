@@ -87,23 +87,16 @@ CREATE TABLE extrait_station_group (
     name   TEXT NOT NULL          -- nom de la gare : « Admin Office »
 ) STRICT;
 
--- Un quai dans un groupe, avec son libellé court (« A », « South », « Tram »).
--- Navigator ne stocke que le nom du quai : un membre est rattaché, à l'import,
--- à TOUS les quais de ce nom, d'où une ligne par quai. Sans quai correspondant,
--- il garde son nom et un station_uuid nul, pour être signalé au lieu d'être perdu.
+-- Un quai dans un groupe, avec son libellé court (« A », « South », « Tram »),
+-- tel que Navigator le stocke : par son nom seul. Le rattachement aux quais se
+-- lit dans vue_station_group_member ; le stocker ici le ferait emporter par
+-- chaque reconstruction de extrait_station.
 CREATE TABLE extrait_station_group_member (
     group_uuid     TEXT NOT NULL REFERENCES extrait_station_group(uuid) ON DELETE CASCADE,
-    station_uuid   TEXT REFERENCES extrait_station(uuid) ON DELETE CASCADE,
     station_name   TEXT NOT NULL,
-    platform_label TEXT
+    platform_label TEXT,
+    PRIMARY KEY (group_uuid, station_name)
 ) STRICT;
-
--- Clé (groupe, nom, quai) portée par un index et non par PRIMARY KEY : une table
--- STRICT rend ses colonnes de clé primaire NOT NULL, ce qui interdirait le membre
--- sans quai. Le ifnull compte ce membre une seule fois, deux NULL étant
--- distincts pour un index UNIQUE.
-CREATE UNIQUE INDEX idx_station_group_member
-    ON extrait_station_group_member(group_uuid, station_name, ifnull(station_uuid, ''));
 
 -- Autres points d'infrastructure du graphe : aiguillages, heurtoirs, attelages,
 -- ancres de pénalité Navigator. Une seule table, le type distingue.
@@ -519,6 +512,18 @@ CREATE INDEX idx_conflict_pending ON sync_conflict(resolution) WHERE resolution 
 -- ---------------------------------------------------------------------------
 -- Vues de confort
 -- ---------------------------------------------------------------------------
+
+-- Chaque membre d'un groupe relié à TOUS les quais de son nom exact, casse
+-- comprise, d'où une ligne par quai. Un membre sans quai de ce nom garde une
+-- ligne à station_uuid nul, pour être signalé au lieu d'être perdu.
+CREATE VIEW vue_station_group_member AS
+SELECT
+    m.group_uuid,
+    s.uuid AS station_uuid,
+    m.station_name,
+    m.platform_label
+FROM extrait_station_group_member m
+LEFT JOIN extrait_station s ON s.name = m.station_name;
 
 -- Une ligne telle que l'interface l'affiche : nom saisi si présent, sinon repli sur
 -- le nom technique, sinon rien. Une ligne déduite d'un horaire n'a ni nom ni

@@ -194,7 +194,7 @@ func TestUUIDsAreUniqueAndSet(t *testing.T) {
 }
 
 // Navigator ne stocke que le NOM d'un quai, jamais son UUID : le rattachement à
-// une gare se fait par nom, à l'import. Perdre ce nom rendrait l'écart
+// une gare se fait par nom. Perdre ce nom rendrait l'écart
 // indétectable, d'où station_name NOT NULL dans le schéma.
 func TestGroupMembersAlwaysCarryTheirStationName(t *testing.T) {
 	w := world(t, "midway")

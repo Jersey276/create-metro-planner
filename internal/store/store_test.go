@@ -33,8 +33,8 @@ func TestCreateAppliesSchema(t *testing.T) {
 		want  int
 	}{
 		"tables": {"SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'", 35},
-		"index":  {"SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND sql IS NOT NULL", 14},
-		"vues":   {"SELECT COUNT(*) FROM sqlite_master WHERE type='view'", 2},
+		"index":  {"SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND sql IS NOT NULL", 13},
+		"vues":   {"SELECT COUNT(*) FROM sqlite_master WHERE type='view'", 3},
 	}
 	for label, c := range counts {
 		var got int

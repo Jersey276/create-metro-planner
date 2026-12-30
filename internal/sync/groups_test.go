@@ -1,8 +1,6 @@
 package sync_test
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 
@@ -15,7 +13,7 @@ import (
 func TestMidwayGroupMembersLinkToEveryPlatformOfTheirName(t *testing.T) {
 	db := imported(t, "midway")
 
-	kalington := column(t, db, `SELECT m.station_name FROM extrait_station_group_member m
+	kalington := column(t, db, `SELECT m.station_name FROM vue_station_group_member m
 		JOIN extrait_station_group g ON g.uuid = m.group_uuid
 		WHERE g.name = 'Kalington' AND m.station_uuid IS NOT NULL ORDER BY m.station_name`)
 	want := []string{
@@ -26,20 +24,8 @@ func TestMidwayGroupMembersLinkToEveryPlatformOfTheirName(t *testing.T) {
 	if !slices.Equal(kalington, want) {
 		t.Errorf("quais de Kalington = %v, attendu %v", kalington, want)
 	}
-
-	// Un rattachement ne se fait que sur le nom exact du membre.
-	if got := column(t, db, `SELECT count(*) FROM extrait_station_group_member m
-		JOIN extrait_station s ON s.uuid = m.station_uuid
-		WHERE s.name <> m.station_name`); got[0] != "0" {
-		t.Errorf("%s membres rattachés à un quai d'un autre nom", got[0])
-	}
-	// Aucun quai du nom d'un membre n'est oublié.
-	if got := column(t, db, `SELECT count(*) FROM extrait_station s
-		JOIN (SELECT DISTINCT group_uuid, station_name FROM extrait_station_group_member) m
-		  ON m.station_name = s.name
-		WHERE NOT EXISTS (SELECT 1 FROM extrait_station_group_member l
-		                  WHERE l.group_uuid = m.group_uuid AND l.station_uuid = s.uuid)`); got[0] != "0" {
-		t.Errorf("%s quais portant le nom d'un membre restent hors de son groupe", got[0])
+	if got := column(t, db, `SELECT count(*) FROM vue_station_group_member`); got[0] != "87" {
+		t.Errorf("%s rattachements, attendu 87 : 82 membres, dont cinq désignent chacun deux quais", got[0])
 	}
 }
 
@@ -49,7 +35,7 @@ func TestMidwayGroupMembersLinkToEveryPlatformOfTheirName(t *testing.T) {
 func TestAMemberWithoutAPlatformIsKept(t *testing.T) {
 	db := imported(t, "midway")
 
-	orphans := column(t, db, `SELECT station_name FROM extrait_station_group_member
+	orphans := column(t, db, `SELECT station_name FROM vue_station_group_member
 		WHERE station_uuid IS NULL ORDER BY station_name`)
 	want := []string{"Admin Office A", "Admin Office B", "C.C. Hospital - A1", "C.C. Hospital - A2"}
 	if !slices.Equal(orphans, want) {
@@ -57,37 +43,12 @@ func TestAMemberWithoutAPlatformIsKept(t *testing.T) {
 	}
 }
 
-// Deux membres sans quai du même nom dans un même groupe sont un doublon : deux
-// NULL étant distincts pour SQLite, c'est l'index qui doit le refuser.
-func TestAnUnlinkedMemberIsUniqueInItsGroup(t *testing.T) {
-	db := imported(t, "midway")
-	_, err := db.SQL().Exec(`INSERT INTO extrait_station_group_member
-		(group_uuid, station_uuid, station_name)
-		SELECT group_uuid, NULL, station_name FROM extrait_station_group_member
-		WHERE station_name = 'Admin Office A'`)
-	if err == nil {
-		t.Error("un second membre « Admin Office A » sans quai a été accepté")
-	}
-}
-
-// membersListing lists every group member as one comparable line.
+// membersListing lists every group member and its platform as one comparable line.
 const membersListing = `SELECT group_uuid || '|' || station_name || '|' ||
 	ifnull(station_uuid, '-') || '|' || ifnull(platform_label, '-')
-	FROM extrait_station_group_member ORDER BY 1`
-
-// removeNavigator takes Navigator's files out of a copied save.
-func removeNavigator(t *testing.T, dir string) {
-	t.Helper()
-	for _, f := range navigatorFiles {
-		if err := os.Remove(filepath.Join(dir, "data", f)); err != nil {
-			t.Fatalf("retrait de %s : %v", f, err)
-		}
-	}
-}
+	FROM vue_station_group_member ORDER BY 1`
 
 // R-61 : un réimport sans Navigator garde les rattachements du dernier import.
-// Le vidage des quais, dont l'extracteur tourne toujours, les emporterait par
-// cascade s'ils n'étaient pas mis de côté.
 func TestAReimportWithoutNavigatorKeepsTheGroupLinks(t *testing.T) {
 	dir := copyFullSave(t, "midway")
 	db := newProject(t)
@@ -95,7 +56,7 @@ func TestAReimportWithoutNavigatorKeepsTheGroupLinks(t *testing.T) {
 		t.Fatalf("import initial : %v", err)
 	}
 	before := column(t, db, membersListing)
-	if got := column(t, db, `SELECT count(*) FROM extrait_station_group_member
+	if got := column(t, db, `SELECT count(*) FROM vue_station_group_member
 		WHERE station_uuid IS NOT NULL`); got[0] == "0" {
 		t.Fatal("aucun membre rattaché au premier import : le cas n'est pas éprouvable")
 	}
@@ -110,9 +71,8 @@ func TestAReimportWithoutNavigatorKeepsTheGroupLinks(t *testing.T) {
 	}
 }
 
-// Sans Navigator, le rattachement est refait sur les quais relus : un membre
-// dont le quai a disparu de la sauvegarde reste dans son groupe, sans quai, au
-// lieu de disparaître avec lui.
+// Sans Navigator, un membre dont le quai a disparu de la sauvegarde reste dans
+// son groupe, sans quai, au lieu de disparaître avec lui.
 func TestAPreservedMemberOutlivesItsPlatform(t *testing.T) {
 	dir := copyFullSave(t, "midway")
 	db := newProject(t)
@@ -126,8 +86,8 @@ func TestAPreservedMemberOutlivesItsPlatform(t *testing.T) {
 		t.Fatalf("quai : %v", err)
 	}
 	if _, err := db.SQL().Exec(
-		`INSERT INTO extrait_station_group_member (group_uuid, station_uuid, station_name, platform_label)
-		 SELECT uuid, 'fantome', 'Quai fantôme', 'Z' FROM extrait_station_group WHERE name = 'Kalington'`,
+		`INSERT INTO extrait_station_group_member (group_uuid, station_name, platform_label)
+		 SELECT uuid, 'Quai fantôme', 'Z' FROM extrait_station_group WHERE name = 'Kalington'`,
 	); err != nil {
 		t.Fatalf("membre : %v", err)
 	}
@@ -138,7 +98,7 @@ func TestAPreservedMemberOutlivesItsPlatform(t *testing.T) {
 	}
 
 	got := column(t, db, `SELECT ifnull(station_uuid, '-') || '|' || platform_label
-		FROM extrait_station_group_member WHERE station_name = 'Quai fantôme'`)
+		FROM vue_station_group_member WHERE station_name = 'Quai fantôme'`)
 	if !slices.Equal(got, []string{"-|Z"}) {
 		t.Errorf("membre du quai disparu = %v, attendu [-|Z]", got)
 	}

@@ -46,7 +46,7 @@ type StationGroup struct {
 // StationGroupMember names a platform of a group, with its short label.
 //
 // Pas d'UUID : Navigator ne stocke que le nom, et un nom peut désigner
-// plusieurs quais. Le rattachement se fait à l'écriture du fichier projet.
+// plusieurs quais.
 type StationGroupMember struct {
 	StationName   string
 	PlatformLabel string // « A », « South », « Tram »

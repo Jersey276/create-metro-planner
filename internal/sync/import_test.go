@@ -46,8 +46,7 @@ func TestImportFillsEveryTable(t *testing.T) {
 		{"midway", map[string]int{
 			"extrait_mod": 28, "extrait_dimension": 1, "extrait_rail_graph": 22,
 			"extrait_station": 113, "extrait_station_group": 27,
-			// 82 membres, dont cinq désignent chacun deux quais du même nom.
-			"extrait_station_group_member": 87, "extrait_track_edge": 6173,
+			"extrait_station_group_member": 82, "extrait_track_edge": 6173,
 			"extrait_signal": 227, "extrait_signal_block": 3334, "extrait_line": 12,
 			// Deux horaires servent chacun deux lignes, d'où 32 rattachements pour 30
 			// trains munis d'un horaire.

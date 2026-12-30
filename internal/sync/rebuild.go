@@ -16,9 +16,6 @@ func rebuildExtracted(tx *sql.Tx, w *model.World) error {
 	if err := stashCascaded(tx, keep); err != nil {
 		return err
 	}
-	if err := stashMembers(tx, keep); err != nil {
-		return err
-	}
 	if err := clearExtracted(tx, keep); err != nil {
 		return err
 	}
@@ -29,9 +26,6 @@ func rebuildExtracted(tx *sql.Tx, w *model.World) error {
 		if err := fill.write(tx, w); err != nil {
 			return err
 		}
-	}
-	if err := relinkMembers(tx, keep); err != nil {
-		return err
 	}
 	return restoreCascaded(tx, keep)
 }
@@ -183,13 +177,7 @@ func fillGroups(tx *sql.Tx, w *model.World) error {
 		})
 }
 
-// fillGroupMembers writes the platforms of every group, each member linked to
-// every platform that bears its name.
-//
-// Le LEFT JOIN depuis une ligne unique rend une ligne par quai trouvé, ou une
-// seule ligne à station_uuid nul si aucun ne porte le nom : le membre est gardé.
-// Le nom doit être identique, casse comprise ; un rapprochement plus souple
-// rattacherait des quais que le joueur n'a pas groupés.
+// fillGroupMembers writes the platforms of every group, by name only.
 func fillGroupMembers(tx *sql.Tx, w *model.World) error {
 	type row struct {
 		group  string
@@ -202,58 +190,12 @@ func fillGroupMembers(tx *sql.Tx, w *model.World) error {
 		}
 	}
 	return insertEach(tx, "quais des groupes",
-		`INSERT INTO extrait_station_group_member
-		 (group_uuid, station_uuid, station_name, platform_label)
-		 SELECT ?1, s.uuid, ?2, ?3
-		 FROM (SELECT 1) LEFT JOIN extrait_station s ON s.name = ?2
-		 ORDER BY s.uuid`,
+		`INSERT INTO extrait_station_group_member (group_uuid, station_name, platform_label)
+		 VALUES (?, ?, ?)`,
 		len(rows), func(i int) []any {
 			r := rows[i]
 			return []any{r.group, r.member.StationName, nullString(r.member.PlatformLabel)}
 		})
-}
-
-// memberStash holds the group members across a rebuild that skips Navigator.
-const memberStash = "stash_extrait_station_group_member"
-
-// stashMembers sets aside the members of the preserved groups, by name only.
-//
-// Préserver la table telle quelle ne suffit pas : le vidage des quais, dont
-// l'extracteur tourne toujours, emporterait par cascade chaque membre rattaché.
-// On garde donc ce que Navigator a fourni — groupe, nom, libellé — et le
-// rattachement est refait sur les quais relus, par relinkMembers.
-func stashMembers(tx *sql.Tx, keep map[string]bool) error {
-	if !keep["extrait_station_group_member"] {
-		return nil
-	}
-	if _, err := tx.Exec(`CREATE TEMP TABLE ` + memberStash + ` AS
-		SELECT group_uuid, station_name, platform_label FROM extrait_station_group_member
-		GROUP BY group_uuid, station_name, platform_label ORDER BY min(rowid)`); err != nil {
-		return fmt.Errorf("mise de côté des quais des groupes : %w", err)
-	}
-	if _, err := tx.Exec(`DELETE FROM extrait_station_group_member`); err != nil {
-		return fmt.Errorf("vidage des quais des groupes : %w", err)
-	}
-	return nil
-}
-
-// relinkMembers writes the stashed members back, linked to the platforms just
-// rewritten, under the same rule as fillGroupMembers.
-func relinkMembers(tx *sql.Tx, keep map[string]bool) error {
-	if !keep["extrait_station_group_member"] {
-		return nil
-	}
-	if _, err := tx.Exec(`INSERT INTO extrait_station_group_member
-		(group_uuid, station_uuid, station_name, platform_label)
-		SELECT m.group_uuid, s.uuid, m.station_name, m.platform_label
-		FROM ` + memberStash + ` m LEFT JOIN extrait_station s ON s.name = m.station_name
-		ORDER BY m.rowid, s.uuid`); err != nil {
-		return fmt.Errorf("rattachement des quais des groupes : %w", err)
-	}
-	if _, err := tx.Exec(`DROP TABLE ` + memberStash); err != nil {
-		return fmt.Errorf("nettoyage de %s : %w", memberStash, err)
-	}
-	return nil
 }
 
 func fillEdges(tx *sql.Tx, w *model.World) error {
