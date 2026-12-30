@@ -2,9 +2,7 @@ package analysis
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
-	"strings"
 
 	"github.com/Jersey276/create-metro-planner/internal/model"
 )
@@ -37,7 +35,7 @@ func destinationIssues(w *model.World) []model.Inconsistency {
 	var out []model.Inconsistency
 	for _, l := range w.Lines {
 		for _, s := range l.Stops {
-			if s.StationUUID != "" || len(stations[s.Destination]) > 0 || anyStationMatches(w.Stations, s.Destination) {
+			if s.StationUUID != "" || len(stations.candidates(s.Destination)) > 0 {
 				continue
 			}
 			kind := model.KindStationNotFound
@@ -48,25 +46,6 @@ func destinationIssues(w *model.World) []model.Inconsistency {
 		}
 	}
 	return out
-}
-
-// anyStationMatches reads a destination as Create does: « * » stands for any
-// run of characters, the rest must match exactly, case included.
-func anyStationMatches(stations []model.Station, destination string) bool {
-	if !strings.Contains(destination, "*") {
-		return false
-	}
-	parts := strings.Split(destination, "*")
-	for i, p := range parts {
-		parts[i] = regexp.QuoteMeta(p)
-	}
-	re := regexp.MustCompile("^" + strings.Join(parts, ".*") + "$")
-	for _, s := range stations {
-		if re.MatchString(s.Name) {
-			return true
-		}
-	}
-	return false
 }
 
 // scheduleIssues flags, train by train, what its schedule says about itself.

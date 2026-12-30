@@ -37,7 +37,7 @@ func LegLengths(w *model.World) {
 // legsOf measures each leg of a schedule, keyed by the index of its arrival entry.
 //
 // Le premier arrêt d'un horaire non cyclique n'a pas de trajet d'approche.
-func (n *network) legsOf(t *model.Train, stations map[string][]model.Station) map[int]*float64 {
+func (n *network) legsOf(t *model.Train, stations *stationIndex) map[int]*float64 {
 	stops := stopEntries(t.Schedule.Entries)
 	out := map[int]*float64{}
 	for k, e := range stops {

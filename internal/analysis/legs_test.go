@@ -100,6 +100,23 @@ func TestLegLengthsFollowTheSchedule(t *testing.T) {
 	}
 }
 
+func TestAWildcardLegHasALength(t *testing.T) {
+	w := &model.World{
+		Edges: []model.TrackEdge{edge(pos(0, 0), pos(10, 0)), edge(pos(10, 0), pos(20, 0))},
+		Stations: []model.Station{
+			{UUID: "a", Name: "Gare A", Track: &model.TrackLocation{From: pos(0, 0), To: pos(10, 0), Offset: 5}},
+			{UUID: "b", Name: "Port B", Track: &model.TrackLocation{From: pos(10, 0), To: pos(20, 0), Offset: 5}},
+		},
+		Trains: []model.Train{{UUID: "t1", Schedule: cyclic(stop(0, "Gare*"), stop(1, "Port*"))}},
+	}
+	DeriveLines(w)
+	LegLengths(w)
+
+	if l := w.Lines[0].Stops[1].LegLength; l == nil || *l != 10 {
+		t.Errorf("Gare* → Port* : %v, attendu 10", l)
+	}
+}
+
 // Deux nœuds distants d'un demi-bloc tombent sur la même position en blocs :
 // le graphe doit les distinguer, faute de quoi deux voies sans lien se
 // rejoindraient.

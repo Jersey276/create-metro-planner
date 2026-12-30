@@ -3,6 +3,7 @@ package analysis
 import (
 	"crypto/sha1"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -68,7 +69,7 @@ func referenceTrains(trains []model.Train) map[string]*model.Train {
 }
 
 type deriver struct {
-	stations   map[string][]model.Station
+	stations   *stationIndex
 	categories map[string]string
 	lines      map[string]int // UUID → index dans w.Lines
 	built      map[string]bool
@@ -187,8 +188,8 @@ func (d *deriver) resolve(name, graph string) string {
 	return ""
 }
 
-func resolveStation(stations map[string][]model.Station, name, graph string) *model.Station {
-	candidates := stations[name]
+func resolveStation(stations *stationIndex, name, graph string) *model.Station {
+	candidates := stations.candidates(name)
 	if len(candidates) == 1 {
 		return &candidates[0]
 	}
@@ -205,12 +206,47 @@ func resolveStation(stations map[string][]model.Station, name, graph string) *mo
 	return found
 }
 
-func indexStations(stations []model.Station) map[string][]model.Station {
-	out := make(map[string][]model.Station, len(stations))
-	for _, s := range stations {
-		out[s.Name] = append(out[s.Name], s)
+type stationIndex struct {
+	byName  map[string][]model.Station
+	all     []model.Station
+	matches map[string][]model.Station
+}
+
+func indexStations(stations []model.Station) *stationIndex {
+	idx := &stationIndex{
+		byName:  make(map[string][]model.Station, len(stations)),
+		all:     stations,
+		matches: map[string][]model.Station{},
 	}
-	return out
+	for _, s := range stations {
+		idx.byName[s.Name] = append(idx.byName[s.Name], s)
+	}
+	return idx
+}
+
+// candidates lists the platforms a destination reaches, read as Create does:
+// « * » stands for any run of characters, the rest must match exactly, case
+// included.
+func (idx *stationIndex) candidates(destination string) []model.Station {
+	if !strings.Contains(destination, "*") {
+		return idx.byName[destination]
+	}
+	if m, ok := idx.matches[destination]; ok {
+		return m
+	}
+	parts := strings.Split(destination, "*")
+	for i, p := range parts {
+		parts[i] = regexp.QuoteMeta(p)
+	}
+	re := regexp.MustCompile("^" + strings.Join(parts, ".*") + "$")
+	var m []model.Station
+	for _, s := range idx.all {
+		if re.MatchString(s.Name) {
+			m = append(m, s)
+		}
+	}
+	idx.matches[destination] = m
+	return m
 }
 
 // splitSections cuts a schedule into sections, one per travel_section.
