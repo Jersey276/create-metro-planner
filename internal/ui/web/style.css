@@ -109,3 +109,11 @@ ul.champs { font-size: 0.85rem; color: var(--discret); }
 del { color: var(--erreur); }
 ins { color: var(--ok); text-decoration: none; }
 .date { white-space: nowrap; }
+
+ul.conflits { padding-left: 1.2rem; }
+ul.conflits li { padding: 0.25rem 0; }
+ul.conflits li p { margin: 0 0 0.35rem; }
+ul.conflits .ligne { flex-wrap: wrap; }
+ul.conflits button { white-space: nowrap; }
+#cible { display: block; width: 100%; margin-top: 0.25rem; }
+ul.abandons li { color: var(--alerte); }

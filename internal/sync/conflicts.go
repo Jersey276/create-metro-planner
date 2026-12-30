@@ -12,27 +12,30 @@ type conflict struct {
 	reason     string
 }
 
-// entered names, per tracked type, the queries that find annotated UUIDs.
+// enteredRef is a saisi_* column holding the UUID of an extracted entity.
+type enteredRef struct{ table, column string }
+
+// entered names, per tracked type, the entered columns that reference it.
 //
 // Une disparition ne fait conflit que si le joueur avait saisi quelque chose
 // sur l'entité : sinon il n'y a rien à arbitrer, et le rapport de changements
-// suffit à la signaler. Plusieurs tables peuvent porter la saisie d'un même
-// type, d'où une liste de requêtes par type.
+// suffit à la signaler. La résolution suit la même liste : une table oubliée
+// ici ne lèverait aucun conflit, et sa saisie ne serait ni rattachée ni supprimée.
 var entered = []struct {
-	kind    string
-	reason  string
-	queries []string
+	kind   string
+	reason string
+	refs   []enteredRef
 }{
-	{kind: entityStation, reason: "station_removed", queries: []string{
-		`SELECT station_uuid FROM saisi_station_type`,
-		`SELECT station_uuid FROM saisi_station_group_member`,
-		`SELECT station_uuid FROM saisi_network_station`,
+	{kind: entityStation, reason: "station_removed", refs: []enteredRef{
+		{"saisi_station_type", "station_uuid"},
+		{"saisi_station_group_member", "station_uuid"},
+		{"saisi_network_station", "station_uuid"},
 	}},
-	{kind: entityLine, reason: "line_removed", queries: []string{
-		`SELECT line_uuid FROM saisi_line`,
+	{kind: entityLine, reason: "line_removed", refs: []enteredRef{
+		{"saisi_line", "line_uuid"},
 	}},
-	{kind: entityTrain, reason: "train_removed", queries: []string{
-		`SELECT train_uuid FROM saisi_carriage_role`,
+	{kind: entityTrain, reason: "train_removed", refs: []enteredRef{
+		{"saisi_carriage_role", "train_uuid"},
 	}},
 }
 
@@ -57,8 +60,8 @@ func findConflicts(tx *sql.Tx, before, after snapshot) ([]conflict, error) {
 	var out []conflict
 	for _, e := range entered {
 		seen := map[string]bool{}
-		for _, q := range e.queries {
-			uuids, err := readUUIDs(tx, q)
+		for _, r := range e.refs {
+			uuids, err := readUUIDs(tx, "SELECT "+r.column+" FROM "+r.table)
 			if err != nil {
 				return nil, err
 			}
@@ -100,14 +103,14 @@ func readUUIDs(tx *sql.Tx, query string) ([]string, error) {
 	return out, rows.Err()
 }
 
-// alreadyRaised lists the conflicts a previous import has already recorded.
+// alreadyRaised lists the conflicts still awaiting the player's decision.
 //
-// Un conflit porte sur un couple (entité, raison), pas sur un import : une fois
-// posé, il attend l'arbitrage du joueur aussi longtemps qu'il le faut. Le
-// réinscrire à chaque import noierait sa décision — un « kept » suivi de trois
-// « pending » sur la même gare ne veut plus rien dire.
+// Un conflit en attente n'est pas réinscrit : la même gare signalée à chaque
+// import noierait la décision à prendre. Un conflit tranché ne bloque plus
+// rien : une saisie gardée dont l'entité revient puis redisparaît appelle une
+// nouvelle décision.
 func alreadyRaised(tx *sql.Tx) (map[string]bool, error) {
-	rows, err := tx.Query(`SELECT entity_type, entity_uuid, reason FROM sync_conflict`)
+	rows, err := tx.Query(`SELECT entity_type, entity_uuid, reason FROM sync_conflict WHERE resolution = 'pending'`)
 	if err != nil {
 		return nil, fmt.Errorf("conflits déjà signalés : %w", err)
 	}

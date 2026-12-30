@@ -19,6 +19,7 @@ type Summary struct {
 	Mods       []Mod      `json:"mods"`
 	Imports    []ImportAt `json:"imports"`
 	Pending    int        `json:"pendingConflicts"`
+	Conflicts  []Conflict `json:"conflicts"`
 }
 
 // Count is one line of the home screen's inventory.
@@ -125,10 +126,10 @@ func readSummary(db *sql.DB, project string) (*Summary, error) {
 	if s.Imports, err = readImports(db); err != nil {
 		return nil, err
 	}
-	if err := db.QueryRow(`SELECT COUNT(*) FROM sync_conflict WHERE resolution = 'pending'`).
-		Scan(&s.Pending); err != nil {
-		return nil, fmt.Errorf("décompte des conflits : %w", err)
+	if s.Conflicts, err = readPendingConflicts(db); err != nil {
+		return nil, err
 	}
+	s.Pending = len(s.Conflicts)
 	return s, nil
 }
 

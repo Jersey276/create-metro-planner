@@ -284,8 +284,8 @@ func TestEveryEnteredTableRaisesItsOwnConflict(t *testing.T) {
 	}
 }
 
-// La décision du joueur survit aux imports suivants : c'est la raison d'être du
-// non-doublonnage. Un conflit arbitré ne doit pas réapparaître « pending ».
+// R-58 : la décision du joueur survit aux imports suivants. Une saisie gardée
+// dont l'entité reste absente ne refait pas conflit : aucun import ne la voit disparaître.
 func TestAnArbitratedConflictStaysArbitrated(t *testing.T) {
 	db := newProject(t)
 	dir := saveDir(t, "elderland")
@@ -306,9 +306,13 @@ func TestAnArbitratedConflictStaysArbitrated(t *testing.T) {
 	if err != nil {
 		t.Fatalf("import qui lève le conflit : %v", err)
 	}
-	if _, err := db.SQL().Exec(
-		`UPDATE sync_conflict SET resolution = 'kept', resolved_at = '2026-12-23T00:00:00Z'
-		  WHERE import_id = ? AND entity_uuid = 'fantome'`, raised.ImportID); err != nil {
+	var id int64
+	if err := db.SQL().QueryRow(
+		`SELECT id FROM sync_conflict WHERE import_id = ? AND entity_uuid = 'fantome'`, raised.ImportID,
+	).Scan(&id); err != nil {
+		t.Fatalf("lecture du conflit : %v", err)
+	}
+	if err := sync.Resolve(db, id, sync.Kept, ""); err != nil {
 		t.Fatalf("arbitrage : %v", err)
 	}
 
@@ -360,9 +364,9 @@ func TestAManualLineIsNeverAConflict(t *testing.T) {
 	}
 }
 
-// Une entité qui disparaît, revient, puis redisparaît ne vaut qu'un conflit.
-// C'est le cas que le filtre sur l'état antérieur ne couvre pas : à chaque
-// retour elle repasse par cet état, et seul le non-doublonnage tient alors.
+// Une entité qui disparaît, revient, puis redisparaît sans arbitrage entre-temps
+// ne vaut qu'un conflit en attente. Le filtre sur l'état antérieur ne couvre pas
+// ce cas : à chaque retour elle repasse par cet état, et seul le non-doublonnage tient.
 func TestAFlappingEntityRaisesASingleConflict(t *testing.T) {
 	db := newProject(t)
 	dir := saveDir(t, "elderland")

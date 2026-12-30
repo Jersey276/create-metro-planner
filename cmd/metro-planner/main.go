@@ -38,7 +38,7 @@ func main() {
 		return
 	}
 
-	opts := ui.Options{Projects: store.Folder{Dir: *dir}, Saves: saves{root: *savesDir}, Version: version}
+	opts := ui.Options{Projects: store.Folder{Dir: *dir}, Saves: saves{root: *savesDir}, Conflicts: conflicts{}, Version: version}
 	if err := run(opts, *selftest); err != nil {
 		fatal(err)
 	}

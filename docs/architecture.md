@@ -153,7 +153,9 @@ requête, et une donnée orpheline devient un conflit.
 Ce module porte en outre :
 
 - la **synchronisation** — comparaison entre l'état importé et l'état enregistré,
-  rapport de changements, détection des conflits touchant une donnée saisie ;
+  rapport de changements, détection des conflits touchant une donnée saisie, et leur
+  résolution (garder, rattacher ailleurs, supprimer), que l'interface reçoit de la
+  commande comme l'import ;
 - l'**export et le réimport YAML** des données saisies (décision D-04), toujours
   explicites, avec validation du fichier relu.
 

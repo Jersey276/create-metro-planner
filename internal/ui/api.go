@@ -24,6 +24,9 @@ func (a *app) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/export", a.postExport)
 	mux.HandleFunc("POST /api/reimport/check", a.postReimportCheck)
 	mux.HandleFunc("POST /api/reimport", a.postReimport)
+	mux.HandleFunc("GET /api/conflicts/{id}/candidates", a.getCandidates)
+	mux.HandleFunc("POST /api/conflicts/{id}/preview", a.postPreview)
+	mux.HandleFunc("POST /api/conflicts/{id}/resolve", a.postResolve)
 }
 
 // State is the header's content: the project folder and the open project.
@@ -180,13 +183,14 @@ func decodePath(w http.ResponseWriter, r *http.Request) (string, bool) {
 func fail(w http.ResponseWriter, err error) {
 	code := http.StatusInternalServerError
 	switch {
-	case errors.Is(err, errBusy), errors.Is(err, errStale):
+	case errors.Is(err, errBusy), errors.Is(err, errStale), errors.Is(err, ErrSettled):
 		code = http.StatusConflict
-	case errors.Is(err, errNoProject), errors.Is(err, errNoImport), errors.Is(err, errNoExchange), errors.Is(err, fs.ErrNotExist):
+	case errors.Is(err, errNoProject), errors.Is(err, errNoImport), errors.Is(err, errNoExchange), errors.Is(err, ErrUnknownConflict),
+		errors.Is(err, fs.ErrNotExist):
 		code = http.StatusNotFound
 	case errors.Is(err, errEdited):
 		code = http.StatusPreconditionFailed
-	case errors.Is(err, store.ErrBadProjectName):
+	case errors.Is(err, store.ErrBadProjectName), errors.Is(err, ErrBadResolution):
 		code = http.StatusBadRequest
 	case errors.Is(err, exchange.ErrRejected):
 		code = http.StatusUnprocessableEntity

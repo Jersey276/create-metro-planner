@@ -10,7 +10,9 @@
 //
 // L'import, qu'il faut pourtant lancer depuis l'interface, lui est donc fourni
 // par la commande sous la forme de l'interface Saves : trouver les sauvegardes,
-// en détecter les mods, les importer dans un fichier projet.
+// en détecter les mods, les importer dans un fichier projet. La résolution des
+// conflits, qui vit dans sync pour la même raison, lui parvient de même par
+// l'interface Conflicts.
 //
 // # Projets
 //

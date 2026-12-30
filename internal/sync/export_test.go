@@ -47,3 +47,15 @@ func PreservedTables(skipped ...string) []string {
 
 // CascadeFromTrains expose les tables que le vidage des trains emporte.
 func CascadeFromTrains() []string { return cascadeFromTrains }
+
+// EnteredRefs expose, par type d'entité, les colonnes saisies qui la désignent :
+// le test de suppression vérifie qu'il les a toutes remplies, et donc toutes vidées.
+func EnteredRefs() map[string][][2]string {
+	out := map[string][][2]string{}
+	for _, e := range entered {
+		for _, r := range e.refs {
+			out[e.kind] = append(out[e.kind], [2]string{r.table, r.column})
+		}
+	}
+	return out
+}

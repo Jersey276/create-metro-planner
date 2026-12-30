@@ -130,6 +130,8 @@ function summaryView(s, ex) {
         h("a", { href: "#", onclick: (e) => { e.preventDefault(); showReport(0); } }, "voir le rapport")),
       !imported && h("p", {}, "Ce projet n'a encore jamais été importé.")),
 
+    s.conflicts.length > 0 && conflictsView(s.conflicts),
+
     h("section", {},
       h("h3", {}, "Contenu"),
       h("table", { class: "compte" },
@@ -280,6 +282,147 @@ function modItem(m, beforeImport) {
     m.evidence && h("div", { class: "preuve" }, m.evidence));
 }
 
+// --- Conflits ----------------------------------------------------------------
+
+const libelles = {
+  type: "type forcé", notes: "notes", group: "groupe", network: "réseau",
+  name: "nom", color: "couleur", line_network: "réseau",
+};
+const roles = {
+  locomotive: "locomotive", driving_trailer: "voiture pilote", passenger: "voyageurs",
+  baggage: "bagages", freight: "fret", technical: "technique",
+};
+const typesGare = { commercial: "commerciale", turnback: "retournement", waypoint: "point de passage", technical: "technique" };
+
+function conflictText(k) {
+  const [un] = types[k.type] || [k.type];
+  return [`Le ${un} « `, h("strong", {}, k.name || k.uuid), ` » ${raisons[k.reason] || k.reason}.`];
+}
+
+function conflictsView(list) {
+  return h("section", {},
+    h("h3", { class: "alerte" }, `⚠ ${plural(list.length, "conflit")} à résoudre`),
+    h("ul", { class: "conflits" }, list.map((k) => h("li", {},
+      h("p", {}, conflictText(k)),
+      h("div", { class: "ligne" },
+        h("button", { type: "button", onclick: () => resolve(k, "kept") }, "Garder"),
+        h("button", { type: "button", onclick: () => openReassign(k) }, "Rattacher ailleurs…"),
+        h("button", { type: "button", onclick: () => deleteEntered(k) }, "Supprimer"))))),
+    h("p", { class: "discret" },
+      "Garder laisse la saisie en l'état ; rattacher la reporte sur une autre entité de la sauvegarde ; supprimer l'efface."));
+}
+
+async function resolve(k, resolution, target) {
+  try {
+    await api(`/api/conflicts/${k.id}/resolve`, { resolution, target: target || "" });
+    await refresh();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function deleteEntered(k) {
+  const [un] = types[k.type] || [k.type];
+  if (await ask(`Effacer ce que vous aviez saisi sur le ${un} « ${k.name || k.uuid} » ? Rien ne pourra être récupéré.`, "Supprimer")) {
+    await resolve(k, "deleted");
+  }
+}
+
+function valeur(field, v) {
+  if (field === "role") return roles[v] || v;
+  if (field === "type") return typesGare[v] || v;
+  return v;
+}
+
+function itemText(i) {
+  if (i.field === "role") return `wagon ${i.position + 1} : ${valeur(i.field, i.value)}`;
+  if (i.field === "platform_label") return `quai dans le groupe « ${i.group} » : ${i.value}`;
+  return `${libelles[i.field] || i.field} : ${valeur(i.field, i.value)}`;
+}
+
+let reassigning = null;
+
+async function openReassign(k) {
+  reassigning = k;
+  const sel = $("cible");
+  const out = $("rattacher-apercu");
+  const [un] = types[k.type] || [k.type];
+  const fem = k.type === "line" ? "e" : "";
+  $("rattacher-confirmer").disabled = true;
+  $("rattacher-sujet").replaceChildren(...conflictText(k));
+  sel.replaceChildren();
+  sel.disabled = true;
+  out.replaceChildren(h("p", { class: "attente" }, "Recherche des cibles…"));
+  $("rattacher").showModal();
+  let cands;
+  try {
+    cands = await api(`/api/conflicts/${k.id}/candidates`);
+  } catch (err) {
+    out.replaceChildren(h("p", { class: "erreur" }, err.message));
+    return;
+  }
+  if (cands.length === 0) {
+    out.replaceChildren(h("p", { class: "discret" }, `Aucun${fem} autre ${un} dans la sauvegarde.`));
+    return;
+  }
+  const hint = (c) => [c.sameName && "même nom", c.appeared && `apparu${fem} au même import`].filter(Boolean).join(", ");
+  const opt = (c) => h("option", { value: c.uuid }, (c.name || c.uuid) + (hint(c) ? ` — ${hint(c)}` : ""));
+  const likely = cands.filter((c) => c.sameName || c.appeared);
+  const others = cands.filter((c) => !c.sameName && !c.appeared);
+  sel.replaceChildren(
+    h("option", { value: "" }, "— choisir —"),
+    likely.length > 0 && h("optgroup", { label: "Probables" }, likely.map(opt)),
+    others.length > 0 && h("optgroup", { label: likely.length > 0 ? "Autres" : "Toutes" }, others.map(opt)));
+  sel.disabled = false;
+  if (likely.length > 0) sel.value = likely[0].uuid;
+  await preview();
+}
+
+// preview montre ce qui sera reporté et ce qui sera abandonné, avant tout rattachement.
+async function preview() {
+  const target = $("cible").value;
+  const out = $("rattacher-apercu");
+  const apply = $("rattacher-confirmer");
+  apply.disabled = true;
+  if (!target) {
+    out.replaceChildren();
+    return;
+  }
+  out.replaceChildren(h("p", { class: "attente" }, "Calcul du rattachement…"));
+  let tr;
+  try {
+    tr = await api(`/api/conflicts/${reassigning.id}/preview`, { target });
+  } catch (err) {
+    out.replaceChildren(h("p", { class: "erreur" }, err.message));
+    return;
+  }
+  if ($("cible").value !== target) return;
+  out.replaceChildren(h("div", {},
+    h("h3", {}, "Reporté sur la cible"),
+    tr.moved.length > 0
+      ? h("ul", {}, tr.moved.map((i) => h("li", {}, itemText(i))))
+      : h("p", { class: "discret" }, "Rien : la cible porte déjà tout ce qui avait été saisi."),
+    tr.dropped.length > 0 && h("h3", { class: "alerte" }, "Abandonné"),
+    tr.dropped.length > 0 && h("ul", { class: "abandons" }, tr.dropped.map((i) => h("li", {},
+      itemText(i), " — ",
+      i.kept ? `la cible garde « ${valeur(i.field, i.kept)} »` : "au-delà de la longueur de la rame cible"))),
+    h("p", { class: "discret" }, "La saisie de l'entité disparue est ensuite effacée.")));
+  apply.disabled = false;
+}
+
+$("cible").addEventListener("change", preview);
+
+$("rattacher-confirmer").addEventListener("click", async () => {
+  $("rattacher-confirmer").disabled = true;
+  try {
+    await api(`/api/conflicts/${reassigning.id}/resolve`, { resolution: "reassigned", target: $("cible").value });
+    $("rattacher").close();
+    await refresh();
+  } catch (err) {
+    $("rattacher-apercu").append(h("p", { class: "erreur" }, err.message));
+  }
+});
+
 // --- Import ------------------------------------------------------------------
 
 let checkedPath = "";
@@ -398,13 +541,9 @@ function renderReport(r) {
   if (r.conflicts.length > 0) {
     body.append(
       h("h3", { class: "alerte" }, `⚠ ${plural(r.conflicts.length, "conflit")} à résoudre`),
-      h("ul", { class: "conflits" }, r.conflicts.map((k) => {
-        const [un] = types[k.type] || [k.type];
-        return h("li", {},
-          `Le ${un} « `, h("strong", {}, k.name || k.uuid), ` » ${raisons[k.reason] || k.reason}.`);
-      })),
+      h("ul", { class: "conflits" }, r.conflicts.map((k) => h("li", {}, conflictText(k)))),
       h("p", { class: "discret" },
-        "Tant qu'un conflit n'est pas résolu, la donnée saisie est conservée."));
+        "Tant qu'un conflit n'est pas résolu, la donnée saisie est conservée. Il se tranche depuis l'accueil."));
   }
   $("rapport").showModal();
 }
