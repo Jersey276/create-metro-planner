@@ -67,7 +67,7 @@ func trackLocation(p nbt.Compound) *model.TrackLocation {
 	if err != nil {
 		return nil
 	}
-	return &model.TrackLocation{From: toBlocks(pos[0]), To: toBlocks(pos[1]), Offset: offset}
+	return &model.TrackLocation{From: pos[0], To: pos[1], Offset: offset}
 }
 
 // nodePos reads a graph node's position, in half-blocks as Create stores it.

@@ -141,4 +141,31 @@ func TestALineWithoutAnyMeasuredLegIsFlagged(t *testing.T) {
 	if got := found(world()); slices.ContainsFunc(got, func(s string) bool { return strings.HasPrefix(s, "line_unmeasured") }) {
 		t.Errorf("sans aucune mesure, des lignes sont signalées : %v", got)
 	}
+	// Navigator installé mais aucun trajet encore chronométré : tout vaut −1.
+	unmeasured := world(model.MeasuredTime{TrainUUID: "t1", ScheduleIndex: 1}, model.MeasuredTime{TrainUUID: "t1", ScheduleIndex: 3})
+	if got := found(unmeasured); slices.ContainsFunc(got, func(s string) bool { return strings.HasPrefix(s, "line_unmeasured") }) {
+		t.Errorf("sans aucun trajet chronométré, des lignes sont signalées : %v", got)
+	}
+}
+
+// Create accepte « * » dans une destination : un arrêt « Gare* » atteint « Gare 1 »
+// en jeu, il n'est pas introuvable. Un joker qui ne répond à aucun quai l'est.
+func TestAWildcardDestinationIsNotFlaggedWhenAPlatformMatches(t *testing.T) {
+	w := &model.World{
+		Stations: []model.Station{{UUID: "g1", Name: "Gare 1", GraphUUID: "g"}, {UUID: "g2", Name: "Gare 2", GraphUUID: "g"}},
+		Trains: []model.Train{{UUID: "t1", GraphUUID: "g", Schedule: cyclic(
+			stop(0, "Gare*"), stop(1, "Port*"), stop(2, "gare*"),
+		)}},
+	}
+	DeriveLines(w)
+	FindInconsistencies(w)
+
+	line := w.Lines[0]
+	has(t, w, "station_not_found "+line.UUID+" Port*")
+	has(t, w, "station_not_found "+line.UUID+" gare*") // la casse compte, comme en jeu
+	for _, s := range found(w) {
+		if s == "station_not_found "+line.UUID+" Gare*" {
+			t.Error("une destination à joker qui atteint un quai est signalée introuvable")
+		}
+	}
 }

@@ -16,13 +16,17 @@ const (
 
 // TrackEdge is a track section between two nodes.
 type TrackEdge struct {
-	GraphUUID   string
-	From, To    Position
-	Material    string // porte aussi l'écartement, qui n'est pas un champ distinct
-	Length      float64
-	SignalGroup string
-	Electrified bool
-	PowerSystem PowerSystem
+	GraphUUID string
+	From, To  Position // en blocs
+	// Les mêmes extrémités en demi-blocs, telles que Create les stocke : ce sont
+	// elles qui identifient les nœuds, deux nœuds distants d'un demi-bloc ayant
+	// la même position en blocs.
+	FromNode, ToNode Position
+	Material         string // porte aussi l'écartement, qui n'est pas un champ distinct
+	Length           float64
+	SignalGroup      string
+	Electrified      bool
+	PowerSystem      PowerSystem
 }
 
 // TrackPoint is any other infrastructure point of a graph: switches, buffers,

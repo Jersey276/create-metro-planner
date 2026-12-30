@@ -207,6 +207,8 @@ func parseEdges(g nbt.Compound, graphUUID string) []model.TrackEdge {
 				GraphUUID:   graphUUID,
 				From:        toBlocks(from),
 				To:          toBlocks(to),
+				FromNode:    from,
+				ToNode:      to,
 				Material:    nbt.GetStringOr(conn, "", "EdgeData", "Material"),
 				Length:      distance(from, to),
 				SignalGroup: signalGroup(conn),

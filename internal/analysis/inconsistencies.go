@@ -2,7 +2,9 @@ package analysis
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/Jersey276/create-metro-planner/internal/model"
 )
@@ -24,7 +26,8 @@ func FindInconsistencies(w *model.World) {
 //
 // Des quais homonymes que le graphe ne départage pas laissent aussi l'arrêt
 // sans gare, mais Create y envoie le train vers le quai libre : ce n'est pas une
-// incohérence.
+// incohérence. Une destination à joker (« Gare* ») non plus, dès qu'un quai y
+// répond.
 func destinationIssues(w *model.World) []model.Inconsistency {
 	stations := indexStations(w.Stations)
 	groups := map[string]bool{}
@@ -34,7 +37,7 @@ func destinationIssues(w *model.World) []model.Inconsistency {
 	var out []model.Inconsistency
 	for _, l := range w.Lines {
 		for _, s := range l.Stops {
-			if s.StationUUID != "" || len(stations[s.Destination]) > 0 {
+			if s.StationUUID != "" || len(stations[s.Destination]) > 0 || anyStationMatches(w.Stations, s.Destination) {
 				continue
 			}
 			kind := model.KindStationNotFound
@@ -49,6 +52,25 @@ func destinationIssues(w *model.World) []model.Inconsistency {
 		}
 	}
 	return out
+}
+
+// anyStationMatches reads a destination as Create does: « * » stands for any
+// run of characters, the rest must match exactly, case included.
+func anyStationMatches(stations []model.Station, destination string) bool {
+	if !strings.Contains(destination, "*") {
+		return false
+	}
+	parts := strings.Split(destination, "*")
+	for i, p := range parts {
+		parts[i] = regexp.QuoteMeta(p)
+	}
+	re := regexp.MustCompile("^" + strings.Join(parts, ".*") + "$")
+	for _, s := range stations {
+		if re.MatchString(s.Name) {
+			return true
+		}
+	}
+	return false
 }
 
 // scheduleIssues flags, train by train, what its schedule says about itself.
@@ -139,12 +161,9 @@ func attachmentIssues(w *model.World) []model.Inconsistency {
 
 // unmeasuredIssues flags the lines on which Navigator timed no leg at all.
 //
-// Sans aucune mesure dans la sauvegarde, Navigator ne suit aucun train : chaque
-// ligne serait signalée, sans rien apprendre au joueur.
+// Tant que Navigator n'a chronométré aucun trajet dans la sauvegarde, entrées à
+// -1 comprises, chaque ligne serait signalée sans rien apprendre au joueur.
 func unmeasuredIssues(w *model.World) []model.Inconsistency {
-	if len(w.Measured) == 0 {
-		return nil
-	}
 	timed := map[string]map[int]bool{}
 	for _, m := range w.Measured {
 		if m.LegTicks == nil {
@@ -154,6 +173,9 @@ func unmeasuredIssues(w *model.World) []model.Inconsistency {
 			timed[m.TrainUUID] = map[int]bool{}
 		}
 		timed[m.TrainUUID][m.ScheduleIndex] = true
+	}
+	if len(timed) == 0 {
+		return nil
 	}
 	trains := map[string][]string{}
 	for _, t := range w.Trains {

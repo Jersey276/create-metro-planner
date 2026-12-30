@@ -87,10 +87,10 @@ func newNetwork(edges []model.TrackEdge) *network {
 		lengths: make(map[[2]model.Position]float64, len(edges)),
 	}
 	for _, e := range edges {
-		n.lengths[[2]model.Position{e.From, e.To}] = e.Length
-		n.lengths[[2]model.Position{e.To, e.From}] = e.Length
-		n.add(arc{e.From, e.To, e.Length})
-		n.add(arc{e.To, e.From, e.Length})
+		n.lengths[[2]model.Position{e.FromNode, e.ToNode}] = e.Length
+		n.lengths[[2]model.Position{e.ToNode, e.FromNode}] = e.Length
+		n.add(arc{e.FromNode, e.ToNode, e.Length})
+		n.add(arc{e.ToNode, e.FromNode, e.Length})
 	}
 	return n
 }

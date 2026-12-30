@@ -10,7 +10,7 @@ import (
 func pos(x, z int) model.Position { return model.Position{X: x, Z: z} }
 
 func edge(a, b model.Position) model.TrackEdge {
-	return model.TrackEdge{From: a, To: b, Length: math.Hypot(float64(b.X-a.X), float64(b.Z-a.Z))}
+	return model.TrackEdge{From: a, To: b, FromNode: a, ToNode: b, Length: math.Hypot(float64(b.X-a.X), float64(b.Z-a.Z))}
 }
 
 // Une voie droite d'ouest en est, et un aiguillage en (10, 0) dont la branche
@@ -97,5 +97,18 @@ func TestLegLengthsFollowTheSchedule(t *testing.T) {
 	if got["Nulle part"] != nil || got["A"] != nil {
 		t.Errorf("trajets vers et depuis une gare introuvable : %v et %v, attendu nil",
 			got["Nulle part"], got["A"])
+	}
+}
+
+// Deux nœuds distants d'un demi-bloc tombent sur la même position en blocs :
+// le graphe doit les distinguer, faute de quoi deux voies sans lien se
+// rejoindraient.
+func TestHalfBlockApartNodesStayApart(t *testing.T) {
+	n := newNetwork([]model.TrackEdge{
+		{From: pos(0, 0), To: pos(-10, 0), FromNode: pos(-1, 0), ToNode: pos(-21, 0), Length: 10},
+		{From: pos(0, 0), To: pos(10, 0), FromNode: pos(1, 0), ToNode: pos(21, 0), Length: 10},
+	})
+	if d, ok := n.distance(at(pos(-1, 0), pos(-21, 0), 5), at(pos(1, 0), pos(21, 0), 5)); ok {
+		t.Errorf("distance entre deux voies sans lien = %v, attendu aucune", d)
 	}
 }
