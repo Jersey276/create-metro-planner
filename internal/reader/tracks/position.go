@@ -44,6 +44,32 @@ func edgePos(p nbt.Compound) model.Position {
 	return model.Position{}
 }
 
+// trackLocation reads the edge a point sits on and its distance from the first end.
+//
+// Position se compte depuis la première extrémité d'Edge : c'est ce que fait
+// TrackEdgePoint.getLocationOn dans Create.
+func trackLocation(p nbt.Compound) *model.TrackLocation {
+	ends := nbt.ListOrEmpty(p, "Edge")
+	if len(ends) != 2 {
+		return nil
+	}
+	var pos [2]model.Position
+	for i, e := range ends {
+		c, ok := e.(nbt.Compound)
+		if !ok {
+			return nil
+		}
+		if pos[i], ok = intArrayPos(c, "D", "Pos"); !ok {
+			return nil
+		}
+	}
+	offset, err := nbt.GetFloat(p, "Position")
+	if err != nil {
+		return nil
+	}
+	return &model.TrackLocation{From: toBlocks(pos[0]), To: toBlocks(pos[1]), Offset: offset}
+}
+
 // nodePos reads a graph node's position, in half-blocks as Create stores it.
 //
 // Pas de conversion ici : la longueur d'un tronçon se calcule sur les

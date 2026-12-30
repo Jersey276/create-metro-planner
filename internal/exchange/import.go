@@ -42,11 +42,11 @@ func Parse(data []byte) (*File, error) {
 // d'allers-retours qu'il y a de fautes.
 func Validate(f *File) []Issue {
 	var out []Issue
-	if f.FormatVersion != FormatVersion {
+	if f.FormatVersion < OldestFormatVersion || f.FormatVersion > FormatVersion {
 		out = append(out, Issue{
 			Severity: "error", Location: "version_format",
-			Message: fmt.Sprintf("version %d, cet outil lit la version %d",
-				f.FormatVersion, FormatVersion),
+			Message: fmt.Sprintf("version %d, cet outil lit les versions %d à %d",
+				f.FormatVersion, OldestFormatVersion, FormatVersion),
 		})
 	}
 	out = append(out, validateNetworks(f)...)
@@ -145,6 +145,7 @@ var enteredWriteOrder = []string{
 	"saisi_station_group",
 	"saisi_station_group_member",
 	"saisi_carriage_role",
+	"saisi_train_speed",
 	"saisi_composition",
 	"saisi_livery",
 }

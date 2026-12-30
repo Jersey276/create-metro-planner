@@ -5,7 +5,13 @@ package exchange
 // Distincte de celle du schéma : un fichier peut rester lisible alors que la base
 // a migré, et inversement. Elle change quand la FORME du fichier change d'une
 // manière qu'une version antérieure ne saurait relire.
-const FormatVersion = 1
+const FormatVersion = 2
+
+// OldestFormatVersion is the oldest version this tool still reads.
+//
+// La version 2 n'a fait qu'ajouter un champ facultatif : un fichier de version 1
+// en est un de version 2 sans ce champ, et reste donc relisible tel quel.
+const OldestFormatVersion = 1
 
 // File is a whole exchange file.
 //
@@ -83,9 +89,13 @@ type Member struct {
 	Label string `yaml:"etiquette,omitempty"`
 }
 
-// Train carries the carriage roles the player corrected.
+// Train carries what the player entered on one train: its maximum speed and
+// the carriage roles they corrected.
 type Train struct {
-	UUID      string     `yaml:"uuid"`
+	UUID string `yaml:"uuid"`
+	// En blocs par seconde. Pointeur : une vitesse absente n'est pas une
+	// vitesse nulle, que le schéma refuse.
+	MaxSpeed  *float64   `yaml:"vitesse_max,omitempty"`
 	Carriages []Carriage `yaml:"voitures,omitempty"`
 }
 

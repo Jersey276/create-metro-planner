@@ -197,9 +197,14 @@ func readExchanges(db *sql.DB) ([]ExchangeAt, error) {
 
 // enteredCounts lists what an exchange file holds, section by section.
 func enteredCounts(f *exchange.File) []Count {
-	rules := 0
+	rules, speeds := 0, 0
 	for _, n := range f.Networks {
 		rules += len(n.Rules)
+	}
+	for _, t := range f.Trains {
+		if t.MaxSpeed != nil {
+			speeds++
+		}
 	}
 	return []Count{
 		{Label: "Réseaux", Value: len(f.Networks)},
@@ -209,6 +214,7 @@ func enteredCounts(f *exchange.File) []Count {
 		{Label: "Préfixes", Value: len(f.Prefixes)},
 		{Label: "Groupes de quais", Value: len(f.Groups)},
 		{Label: "Rames", Value: len(f.Trains)},
+		{Label: "Vitesses de rame", Value: speeds},
 		{Label: "Compositions", Value: len(f.Compos)},
 	}
 }

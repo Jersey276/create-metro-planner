@@ -54,4 +54,8 @@ type LineStop struct {
 	// Index d'origine dans l'horaire et non un rang : les clés ne sont pas
 	// contiguës côté Navigator.
 	ScheduleIndex int
+	// Longueur de voie depuis l'arrêt ou le point de passage précédent dans
+	// l'horaire. nil quand le parcours n'a pu être établi : la durée reste alors
+	// non estimable.
+	LegLength *float64
 }

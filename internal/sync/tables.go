@@ -33,6 +33,7 @@ var extractedTables = []string{
 	"extrait_train_line",
 	"extrait_measured_time",
 	"extrait_train_service",
+	"extrait_inconsistency",
 }
 
 // tableOwner names, for the tables an optional extractor alone fills, the mod

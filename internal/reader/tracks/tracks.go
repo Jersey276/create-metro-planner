@@ -133,6 +133,7 @@ func parseStations(g nbt.Compound, graphUUID string) []model.Station {
 			GraphUUID:  graphUUID,
 			BlockPos:   stationPos(p),
 			Assembling: nbt.GetBoolOr(p, false, "Assembling"),
+			Track:      trackLocation(p),
 		})
 	}
 	return out

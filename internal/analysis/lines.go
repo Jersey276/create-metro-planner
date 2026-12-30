@@ -37,16 +37,34 @@ func DeriveLines(w *model.World) {
 	// Les trains d'une ligne partagent le même horaire : la
 	// desserte est prise sur le premier dans l'ordre des UUID, pour qu'elle ne
 	// dépende pas de l'ordre du fichier.
-	order := make([]int, len(w.Trains))
+	for _, i := range byUUID(w.Trains) {
+		d.attach(&w.Trains[i])
+	}
+}
+
+// byUUID returns the trains' indexes in UUID order.
+func byUUID(trains []model.Train) []int {
+	order := make([]int, len(trains))
 	for i := range order {
 		order[i] = i
 	}
 	slices.SortFunc(order, func(a, b int) int {
-		return strings.Compare(w.Trains[a].UUID, w.Trains[b].UUID)
+		return strings.Compare(trains[a].UUID, trains[b].UUID)
 	})
-	for _, i := range order {
-		d.attach(&w.Trains[i])
+	return order
+}
+
+// referenceTrains maps each line to the train its desserte was read on.
+func referenceTrains(trains []model.Train) map[string]*model.Train {
+	out := map[string]*model.Train{}
+	for _, i := range byUUID(trains) {
+		for _, l := range trains[i].LineUUIDs {
+			if _, ok := out[l]; !ok {
+				out[l] = &trains[i]
+			}
+		}
 	}
+	return out
 }
 
 type deriver struct {
@@ -163,19 +181,26 @@ func (d *deriver) categoryOf(uuid string, secs []section) string {
 // qu'il peut atteindre. Le graphe du train départage ; s'il ne suffit pas, la
 // gare reste non résolue plutôt que choisie au hasard.
 func (d *deriver) resolve(name, graph string) string {
-	candidates := d.stations[name]
-	if len(candidates) == 1 {
-		return candidates[0].UUID
+	if s := resolveStation(d.stations, name, graph); s != nil {
+		return s.UUID
 	}
-	found := ""
-	for _, s := range candidates {
+	return ""
+}
+
+func resolveStation(stations map[string][]model.Station, name, graph string) *model.Station {
+	candidates := stations[name]
+	if len(candidates) == 1 {
+		return &candidates[0]
+	}
+	var found *model.Station
+	for i, s := range candidates {
 		if s.GraphUUID != graph {
 			continue
 		}
-		if found != "" {
-			return ""
+		if found != nil {
+			return nil
 		}
-		found = s.UUID
+		found = &candidates[i]
 	}
 	return found
 }

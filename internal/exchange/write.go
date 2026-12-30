@@ -119,6 +119,13 @@ func writeGroups(tx *sql.Tx, f *File, _ netIDs) error {
 
 func writeTrains(tx *sql.Tx, f *File, _ netIDs) error {
 	for _, tr := range f.Trains {
+		if tr.MaxSpeed != nil {
+			if _, err := tx.Exec(
+				`INSERT INTO saisi_train_speed (train_uuid, max_speed) VALUES (?, ?)`,
+				tr.UUID, *tr.MaxSpeed); err != nil {
+				return fmt.Errorf("écriture de la vitesse de la rame %q : %w", tr.UUID, err)
+			}
+		}
 		for _, c := range tr.Carriages {
 			if _, err := tx.Exec(
 				`INSERT INTO saisi_carriage_role (train_uuid, position, role) VALUES (?, ?, ?)`,

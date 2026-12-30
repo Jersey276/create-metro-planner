@@ -244,6 +244,9 @@ func TestEveryEnteredTableRaisesItsOwnConflict(t *testing.T) {
 		{table: "saisi_carriage_role", kind: "train", exists: []string{train}, setup: []string{
 			`INSERT INTO saisi_carriage_role (train_uuid, position, role) VALUES ('orpheline', 0, 'passenger')`,
 		}},
+		{table: "saisi_train_speed", kind: "train", exists: []string{train}, setup: []string{
+			`INSERT INTO saisi_train_speed (train_uuid, max_speed) VALUES ('orpheline', 28)`,
+		}},
 	}
 
 	for _, c := range cases {

@@ -13,7 +13,7 @@ var now = time.Now
 
 // Export reads every entered table and renders the exchange file.
 //
-// Une transaction en lecture : les onze requêtes doivent voir le même état, sinon
+// Une transaction en lecture : les requêtes doivent voir le même état, sinon
 // un réseau pourrait sortir sans ses règles. Rien n'est écrit en base ici — c'est
 // LogExport qui journalise l'opération, une fois le fichier écrit.
 func Export(db *sql.DB) (*File, error) {
@@ -55,7 +55,9 @@ func Render(f *File) ([]byte, error) {
 		"# format d'échange, et son réimport est toujours explicite.\n" +
 		"#\n" +
 		"# Les UUID désignent des objets de la sauvegarde Minecraft et ne doivent pas\n" +
-		"# être inventés. Tout le reste se modifie librement, commentaires compris.\n\n"
+		"# être inventés. Tout le reste se modifie librement, commentaires compris.\n" +
+		"#\n" +
+		"# vitesse_max, la vitesse maximale d'une rame, est en blocs par seconde.\n\n"
 	return append([]byte(header), body...), nil
 }
 
@@ -245,31 +247,51 @@ func readGroups(tx *sql.Tx, f *File) error {
 	return members.Err()
 }
 
-// readTrains reads the corrected carriage roles, grouped by train.
+// readTrains reads, train by train, the maximum speed and the corrected carriage roles.
 func readTrains(tx *sql.Tx, f *File) error {
-	rows, err := tx.Query(`SELECT train_uuid, position, role
-	                         FROM saisi_carriage_role ORDER BY train_uuid, position`)
+	rows, err := tx.Query(`SELECT u.train_uuid, s.max_speed
+	                         FROM (SELECT train_uuid FROM saisi_carriage_role
+	                               UNION SELECT train_uuid FROM saisi_train_speed) u
+	                         LEFT JOIN saisi_train_speed s ON s.train_uuid = u.train_uuid
+	                        ORDER BY u.train_uuid`)
 	if err != nil {
-		return fmt.Errorf("lecture des rôles de voiture : %w", err)
+		return fmt.Errorf("lecture des rames : %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
 	at := map[string]int{}
 	for rows.Next() {
+		var tr Train
+		var speed sql.NullFloat64
+		if err := rows.Scan(&tr.UUID, &speed); err != nil {
+			return fmt.Errorf("lecture des rames : %w", err)
+		}
+		if speed.Valid {
+			tr.MaxSpeed = &speed.Float64
+		}
+		at[tr.UUID] = len(f.Trains)
+		f.Trains = append(f.Trains, tr)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("lecture des rames : %w", err)
+	}
+
+	roles, err := tx.Query(`SELECT train_uuid, position, role
+	                          FROM saisi_carriage_role ORDER BY train_uuid, position`)
+	if err != nil {
+		return fmt.Errorf("lecture des rôles de voiture : %w", err)
+	}
+	defer func() { _ = roles.Close() }()
+
+	for roles.Next() {
 		var uuid string
 		var c Carriage
-		if err := rows.Scan(&uuid, &c.Position, &c.Role); err != nil {
+		if err := roles.Scan(&uuid, &c.Position, &c.Role); err != nil {
 			return fmt.Errorf("lecture des rôles de voiture : %w", err)
 		}
-		i, seen := at[uuid]
-		if !seen {
-			i = len(f.Trains)
-			at[uuid] = i
-			f.Trains = append(f.Trains, Train{UUID: uuid})
-		}
-		f.Trains[i].Carriages = append(f.Trains[i].Carriages, c)
+		f.Trains[at[uuid]].Carriages = append(f.Trains[at[uuid]].Carriages, c)
 	}
-	return rows.Err()
+	return roles.Err()
 }
 
 // readCompos reads the composition names with their liveries.

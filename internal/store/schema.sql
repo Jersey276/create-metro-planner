@@ -246,6 +246,10 @@ CREATE TABLE extrait_line_stop (
     -- Temps d'arrêt prévu par l'horaire : condition create:delay.
     dwell_ticks     INTEGER,
     schedule_index  INTEGER,
+    -- Longueur de voie, en blocs, depuis l'entrée précédente de l'horaire :
+    -- base de l'estimation de repli. NULL quand le parcours n'a pu être établi.
+    -- Mesurée sur les cordes des tronçons, elle minore les courbes.
+    leg_length      REAL,
     PRIMARY KEY (line_uuid, seq)
 ) STRICT;
 
@@ -350,6 +354,29 @@ CREATE TABLE extrait_train_service (
 ) STRICT;
 
 -- ---------------------------------------------------------------------------
+-- Incohérences des lignes, horaires et trains (lot 2)
+-- ---------------------------------------------------------------------------
+
+-- Recalculées à chaque import, jamais bloquantes. Pas de clé étrangère :
+-- l'entité visée est une ligne ou un train selon entity_type.
+CREATE TABLE extrait_inconsistency (
+    id              INTEGER PRIMARY KEY,
+    kind            TEXT    NOT NULL CHECK (kind IN (
+                        'station_not_found', 'destination_is_group',
+                        'schedule_not_cyclic', 'schedule_divergent',
+                        'schedule_entry_anomaly', 'section_without_line',
+                        'line_without_train', 'train_without_line',
+                        'line_unmeasured')),
+    severity        TEXT    NOT NULL CHECK (severity IN ('info', 'warning', 'error')),
+    entity_type     TEXT    NOT NULL CHECK (entity_type IN ('line', 'train')),
+    entity_uuid     TEXT    NOT NULL,
+    schedule_index  INTEGER,
+    detail          TEXT
+) STRICT;
+
+CREATE INDEX idx_inconsistency_entity ON extrait_inconsistency(entity_type, entity_uuid);
+
+-- ---------------------------------------------------------------------------
 -- Données saisies
 -- ---------------------------------------------------------------------------
 -- Ces tables ne sont JAMAIS touchées par un import. Elles référencent des UUID :
@@ -443,6 +470,13 @@ CREATE TABLE saisi_carriage_role (
                                                  'passenger', 'baggage', 'freight',
                                                  'technical')),
     PRIMARY KEY (train_uuid, position)
+) STRICT;
+
+-- Vitesse maximale d'un train, en blocs par seconde. La sauvegarde n'en porte
+-- aucune : sans saisie, la durée d'un trajet non mesuré reste non estimable.
+CREATE TABLE saisi_train_speed (
+    train_uuid  TEXT PRIMARY KEY,
+    max_speed   REAL NOT NULL CHECK (max_speed > 0)
 ) STRICT;
 
 -- Nom et livrées d'une composition. La composition étant reconnue par structure,
@@ -546,6 +580,41 @@ SELECT
 FROM extrait_carriage c
 LEFT JOIN saisi_carriage_role r
        ON r.train_uuid = c.train_uuid AND r.position = c.position;
+
+-- Temps de parcours de chaque train sur chaque entrée de la desserte de ses
+-- lignes : la mesure de Navigator, et l'estimation de repli à côté, pour les
+-- comparer. La jointure se fait sur schedule_index, jamais sur le rang : les
+-- index mesurés ne sont pas contigus.
+--
+-- L'estimation est la longueur de voie divisée par la vitesse saisie, convertie
+-- en ticks (20 par seconde) ; elle ignore accélérations et arrêts aux signaux.
+-- leg_source dit laquelle des deux fait foi : la mesure d'abord.
+CREATE VIEW vue_travel_time AS
+SELECT
+    tl.train_uuid,
+    s.line_uuid,
+    s.seq,
+    s.schedule_index,
+    s.destination,
+    s.is_waypoint,
+    s.dwell_ticks                                        AS scheduled_dwell_ticks,
+    m.dwell_ticks                                        AS measured_dwell_ticks,
+    m.leg_ticks                                          AS measured_leg_ticks,
+    s.leg_length,
+    sp.max_speed,
+    CAST(round(s.leg_length * 20 / sp.max_speed) AS INTEGER) AS estimated_leg_ticks,
+    COALESCE(m.leg_ticks,
+             CAST(round(s.leg_length * 20 / sp.max_speed) AS INTEGER)) AS leg_ticks,
+    CASE
+        WHEN m.leg_ticks IS NOT NULL                          THEN 'measured'
+        WHEN s.leg_length IS NOT NULL AND sp.max_speed IS NOT NULL THEN 'estimated'
+        ELSE 'not_estimable'
+    END                                                  AS leg_source
+FROM extrait_train_line tl
+JOIN extrait_line_stop s       ON s.line_uuid = tl.line_uuid
+LEFT JOIN extrait_measured_time m
+       ON m.train_uuid = tl.train_uuid AND m.schedule_index = s.schedule_index
+LEFT JOIN saisi_train_speed sp ON sp.train_uuid = tl.train_uuid;
 
 -- ---------------------------------------------------------------------------
 -- Export et réimport des données saisies (décision D-04)

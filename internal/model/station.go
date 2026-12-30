@@ -34,6 +34,17 @@ type Station struct {
 	// mesure physique du quai, optionnelle.
 	UsableLength   float64
 	PlatformLength float64
+	// nil quand la sauvegarde ne situe pas la gare sur un tronçon lisible.
+	Track *TrackLocation
+}
+
+// TrackLocation is where a platform sits on the track.
+//
+// Le bloc de gare peut être posé à plusieurs blocs de la voie qu'il vise : seul
+// le tronçon dit où le train s'arrête.
+type TrackLocation struct {
+	From, To Position // extrémités du tronçon, en blocs comme TrackEdge
+	Offset   float64  // distance depuis From, le long du tronçon
 }
 
 // StationGroup gathers the platforms of one station (Navigator StationTags).

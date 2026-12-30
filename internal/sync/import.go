@@ -54,8 +54,13 @@ func Import(db *store.DB, savePath, toolVersion string) (*Result, error) {
 		if err := loadPreviousLines(tx, w); err != nil {
 			return nil, err
 		}
+		if err := loadPreviousMeasured(tx, w); err != nil {
+			return nil, err
+		}
 	}
 	analysis.DeriveLines(w)
+	analysis.LegLengths(w)
+	analysis.FindInconsistencies(w)
 	if err := rebuildExtracted(tx, w); err != nil {
 		return nil, err
 	}
@@ -205,4 +210,31 @@ func loadPreviousLines(tx *sql.Tx, w *model.World) error {
 		})
 	}
 	return nil
+}
+
+// loadPreviousMeasured puts back into w the times Navigator gave at the last import.
+//
+// La table reste en place quand Navigator est sauté, mais les incohérences se
+// calculent sur w : sans ce rechargement, chaque ligne y paraîtrait non mesurée.
+func loadPreviousMeasured(tx *sql.Tx, w *model.World) error {
+	rows, err := tx.Query(`SELECT train_uuid, schedule_index, coalesce(station_name, ''),
+	                              coalesce(dwell_ticks, 0), leg_ticks, coalesce(visits, 0)
+	                         FROM extrait_measured_time ORDER BY train_uuid, schedule_index`)
+	if err != nil {
+		return fmt.Errorf("relecture des temps mesurés : %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var m model.MeasuredTime
+		var leg sql.NullInt64
+		if err := rows.Scan(&m.TrainUUID, &m.ScheduleIndex, &m.StationName,
+			&m.DwellTicks, &leg, &m.Visits); err != nil {
+			return fmt.Errorf("relecture des temps mesurés : %w", err)
+		}
+		if leg.Valid {
+			m.LegTicks = &leg.Int64
+		}
+		w.Measured = append(w.Measured, m)
+	}
+	return rows.Err()
 }

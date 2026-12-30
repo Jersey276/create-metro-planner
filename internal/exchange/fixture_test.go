@@ -25,7 +25,7 @@ func newProject(t *testing.T) *store.DB {
 }
 
 // seed fills every entered table, so a test can check the round trip covers all
-// eleven of them rather than only those a smaller fixture happens to touch.
+// of them rather than only those a smaller fixture happens to touch.
 func seed(t *testing.T, db *store.DB) {
 	t.Helper()
 	for _, q := range []string{
@@ -51,6 +51,8 @@ func seed(t *testing.T, db *store.DB) {
 		   (1, 'gare-a', 'Quai 1'), (1, 'gare-b', NULL), (2, 'gare-c', 'Voie A')`,
 		`INSERT INTO saisi_carriage_role (train_uuid, position, role) VALUES
 		   ('rame-1', 0, 'locomotive'), ('rame-1', 1, 'passenger'), ('rame-2', 0, 'freight')`,
+		`INSERT INTO saisi_train_speed (train_uuid, max_speed) VALUES
+		   ('rame-1', 28.5), ('rame-3', 12)`,
 		`INSERT INTO saisi_composition (signature, name, notes) VALUES
 		   ('sig-a', 'Rame courte', 'Deux voitures'), ('sig-b', NULL, NULL)`,
 		`INSERT INTO saisi_livery (composition_signature, name, color) VALUES
@@ -67,7 +69,7 @@ func seed(t *testing.T, db *store.DB) {
 var enteredTables = []string{
 	"saisi_network", "saisi_rule", "saisi_network_station", "saisi_line",
 	"saisi_station_type", "saisi_station_prefix", "saisi_station_group",
-	"saisi_station_group_member", "saisi_carriage_role",
+	"saisi_station_group_member", "saisi_carriage_role", "saisi_train_speed",
 	"saisi_composition", "saisi_livery",
 }
 
@@ -106,6 +108,7 @@ func dumpEntered(t *testing.T, db *store.DB) string {
 		   FROM saisi_station_group_member m JOIN saisi_station_group g ON g.id = m.group_id
 		  ORDER BY g.name, m.station_uuid`,
 		`SELECT train_uuid, position, role FROM saisi_carriage_role ORDER BY train_uuid, position`,
+		`SELECT train_uuid, max_speed FROM saisi_train_speed ORDER BY train_uuid`,
 		`SELECT signature, coalesce(name,''), coalesce(notes,'') FROM saisi_composition ORDER BY signature`,
 		`SELECT composition_signature, name, coalesce(color,'') FROM saisi_livery
 		  ORDER BY composition_signature, name`,

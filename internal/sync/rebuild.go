@@ -79,6 +79,7 @@ var fillers = []filler{
 	{"extrait_train_line", fillTrainLines},
 	{"extrait_measured_time", fillMeasured},
 	{"extrait_train_service", fillServices},
+	{"extrait_inconsistency", fillInconsistencies},
 }
 
 // insertEach prepares one statement and runs it over n rows.
@@ -278,13 +279,28 @@ func fillLineStops(tx *sql.Tx, w *model.World) error {
 	}
 	return insertEach(tx, "arrêts de ligne",
 		`INSERT INTO extrait_line_stop
-		 (line_uuid, seq, station_uuid, destination, is_waypoint, dwell_ticks, schedule_index)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		 (line_uuid, seq, station_uuid, destination, is_waypoint, dwell_ticks, schedule_index,
+		  leg_length)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		len(rows), func(i int) []any {
 			r := rows[i]
 			return []any{
 				r.line, r.stop.Seq, nullString(r.stop.StationUUID), r.stop.Destination,
-				r.stop.IsWaypoint, r.stop.DwellTicks, r.stop.ScheduleIndex,
+				r.stop.IsWaypoint, r.stop.DwellTicks, r.stop.ScheduleIndex, r.stop.LegLength,
+			}
+		})
+}
+
+func fillInconsistencies(tx *sql.Tx, w *model.World) error {
+	return insertEach(tx, "incohérences",
+		`INSERT INTO extrait_inconsistency
+		 (kind, severity, entity_type, entity_uuid, schedule_index, detail)
+		 VALUES (?, ?, ?, ?, ?, ?)`,
+		len(w.Inconsistencies), func(i int) []any {
+			c := w.Inconsistencies[i]
+			return []any{
+				string(c.Kind), string(c.Severity), c.EntityType, c.EntityUUID,
+				c.ScheduleIndex, nullString(c.Detail),
 			}
 		})
 }
